@@ -51,7 +51,8 @@ class FakeTab:
 
     async def point(self, i):
         name = self.pages[self.page][i]
-        return {"x": 10 * i, "y": 5, "label": name, "hit": True, "goes": name in self.pages}
+        return {"x": 10 * i, "y": 5, "label": name, "hit": True, "goes": name in self.pages,
+                "tag": "INPUT" if name.startswith("Search") else "A", "editable": False}
 
     async def dom_click(self, i):
         self.dom_clicks += 1
@@ -102,7 +103,7 @@ class ScriptedDecider:
         reply.first_token_s, reply.total_s = 0.5, 0.6
 
 
-PAGES = {"Pizza": ["Italy", "Cheese"], "Italy": ["Rome", "Leonardo da Vinci"], "Leonardo da Vinci": ["Mona Lisa"],
+PAGES = {"Pizza": ["Italy", "Cheese", "Search Wikipedia"], "Italy": ["Rome", "Leonardo da Vinci"], "Leonardo da Vinci": ["Mona Lisa"],
          "Mona Lisa": ["Louvre"], "Cheese": ["Milk"]}
 
 
@@ -168,3 +169,11 @@ def test_a_link_click_that_goes_nowhere_is_retried_on_the_element():
     reply = json.dumps({"actions": [{"click": "Italy"}, {"click": "Leonardo da Vinci"}, {"done": "ok"}]})
     _, tab, _, _ = run("fast", [reply], deaf_once=True)
     assert tab.page == "Leonardo da Vinci" and tab.dom_clicks == 1
+
+
+def test_typing_into_something_that_is_not_a_text_field_fails_without_clicking_it():
+    first = json.dumps({"actions": [{"type": 0, "text": "Mona Lisa"}]})
+    second = json.dumps({"actions": [{"type": "Search Wikipedia", "text": "Mona Lisa"}, {"done": "ok"}]})
+    _, tab, decider, _ = run("fast", [first, second])
+    assert tab.clicks == ["Search Wikipedia"] and tab.typed == ["Mona Lisa"]   # the link at 0 was never clicked
+    assert "failed: element 0 (Italy) is not a text field" in decider.prompts[1]

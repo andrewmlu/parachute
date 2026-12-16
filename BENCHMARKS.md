@@ -10,7 +10,7 @@ parachute report evals/results/2026-12-16.jsonl --baseline evals/baseline-hermes
 
 - Date: 2026-12-16. Model: `gpt-6.1-terra` through the Codex endpoint on a ChatGPT sign-in, standard processing except where a mode says priority.
 - Chrome at 1280×800 on a Mac Studio, one background tab per run. Wall time runs from opening the tab to the result.
-- Tasks ([`evals/tasks.json`](evals/tasks.json)): the Wikipedia game (Pizza → Mona Lisa, links only), a form fill and submit (httpbin), a shop lookup (books.toscrape.com) and a site search (Wikipedia). Success is checked from the end state.
+- Tasks ([`evals/tasks.json`](evals/tasks.json)): a fixed Wikipedia route (Pizza → Mona Lisa, links only; the `wiki-game` rows), a form fill and submit (httpbin), a shop lookup (books.toscrape.com) and a site search (Wikipedia). Success is checked from the end state.
 - Three runs per task per mode. The Hermes baseline is one run per task of Hermes Agent's own browser tools on the same model at low reasoning, including its 1 to 5 s start-up; its form run's end state could not be checked from what it returned.
 - Cost is API-equivalent at [`prices.json`](src/parachute/prices.json) (Terra: $1.00 input, $0.05 cached input, $5.00 output per million tokens; priority ×2).
 - Skydive comparison: Skydive is billed as plan allowance, not tokens. OpenAI publishes the weekly hours each plan buys; plan price ÷ hours gives about $4.62 per hour at Default and $42.74 at Fastest. "× cheaper" compares Parachute's cost per hour of running with that, which is the cost ratio when both take the same time on a task. Skydive's own time on these tasks has not been measured.
@@ -58,3 +58,14 @@ parachute report evals/results/2026-12-16.jsonl --baseline evals/baseline-hermes
 | fast, text_budget 4000 | 12 | 12/12 | 14.6 |  |  | 0.0016 | 1.59 | 2.9× cheaper | 27× cheaper |
 
 - Whole-page text in unlimited mode against 4,000 characters, both on priority, Wikipedia game, three runs each: 4.4 s in one step against 6.9 s in two. Unlimited keeps the whole page.
+
+## The real Wikipedia game
+
+The `wikispeedruns` task plays the [Wikispeedruns](https://wikispeedruns.com) prompt of the day for 16 December 2026 (Kamehameha I → Mahjong) as a guest. Guest runs are kept only in the browser and never reach the site's leaderboard. It is not in the matrix above, because it was added after those runs. Single runs on 16 December 2026 with GPT-6.1 Terra:
+
+| Mode | Wall time | Model calls | Site's clock | Links | Cost | Route |
+|---|---|---|---|---|---|---|
+| fast | 28.5 s | 7 | 18.2 s | 4 | $0.0122 | Hawaiʻi (island), History of Hawaii, China, Mahjong |
+| unlimited | 27.0 s | 8 | not recorded | 5 | $0.2857 | Qing dynasty, Dream of the Red Chamber, List of observances set by the Chinese calendar, Chinese New Year, Mahjong |
+
+An earlier fast run, before two fixes, won in 109.3 s (4 links). Two Parachute bugs cost it about 70 s. First, the model typed into element 0, which was the site's logo, so Parachute clicked it and the round reopened. Second, after the model went back, every later action waited 10 s, because a page restored from the back/forward cache never fires DOMContentLoaded. Parachute now refuses to type into anything that is not a text field, and it treats the main frame finishing loading as loaded. Fast mode still spends a few calls looking for a link outside its 3,000-character window (End, Ctrl+F). Unlimited sees the whole article, but it pays for it on every call.

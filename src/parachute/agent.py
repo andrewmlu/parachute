@@ -165,6 +165,8 @@ class Runner:
                 if target != "focused":
                     i = await self.tab.resolve(target, fields_only=not isinstance(target, int))
                     p = await self.tab.point(i)
+                    if p.get("tag") not in ("INPUT", "TEXTAREA", "SELECT") and not p.get("editable"):
+                        raise ActionError(f"element {i} ({p['label']}) is not a text field")
                     info.update(x=round(p["x"]), y=round(p["y"]), label=p["label"])
                     await self.tab.mouse_click(p["x"], p["y"])
                     await self.tab.focus_clear(i)

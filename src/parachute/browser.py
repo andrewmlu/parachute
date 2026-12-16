@@ -47,7 +47,7 @@ POINT_JS = """(i) => {
   const a = el.closest('a[href]');
   const goes = !!a && a.href.split('#')[0] !== location.href.split('#')[0] && !a.href.startsWith('javascript:');
   return {x, y, hit: !!top && (el === top || el.contains(top) || top.contains(el)), goes,
-          tag: el.tagName, type: (el.type || '').toLowerCase(),
+          tag: el.tagName, type: (el.type || '').toLowerCase(), editable: el.isContentEditable,
           label: String(el.innerText || el.value || el.getAttribute('aria-label') || el.placeholder || '').trim().slice(0, 60)};
 }"""
 
@@ -99,7 +99,10 @@ class Tab:
         self._off = [cdp.on("Page.frameStartedNavigating", self._on_nav_start),
                      cdp.on("Page.frameRequestedNavigation", self._on_nav_start),
                      cdp.on("Page.frameStartedLoading", self._on_nav_start),
-                     cdp.on("Page.domContentEventFired", self._on_loaded)]
+                     cdp.on("Page.domContentEventFired", self._on_loaded),
+                     # A page restored from the back/forward cache, or a navigation that was cancelled, never fires
+                     # DOMContentLoaded; the main frame stopping is its end.
+                     cdp.on("Page.frameStoppedLoading", self._on_stopped)]
 
     @classmethod
     async def open(cls, cdp: CDP, width: int = 1280, height: int = 800) -> Tab:
@@ -128,6 +131,10 @@ class Tab:
     def _on_loaded(self, params, sid):
         if sid == self.session:
             self.loaded.set()
+
+    def _on_stopped(self, params, sid):
+        if params.get("frameId") == self._main_frame:
+            self._on_loaded(params, sid)
 
     async def close(self):
         for off in self._off:
@@ -222,7 +229,8 @@ class Tab:
 
     async def dom_click(self, i: int):
         self.fresh = False
-        await self.evaluate("(i) => window.__pc[i].click()", i)
+        # A page that swapped its content in place (a single-page app) has detached the element: leave it be.
+        await self.evaluate("(i) => { const el = (window.__pc || [])[i]; if (el && el.isConnected) el.click(); }", i)
 
     async def type_text(self, text: str):
         await self.send("Input.insertText", {"text": text})

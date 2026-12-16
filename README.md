@@ -7,15 +7,15 @@
 
 Powerful Agentic Retrieval And Capture Harness for Ultra-fast Task Execution. Parachute does a browser task from start to finish in a background Chrome tab. It reads the page, asks a model for a plan (usually in one call), clicks and types each step as the plan streams in, and saves every page it saw. Your agent runs it as one command and gets the answer back as JSON.
 
-![Parachute playing the Wikipedia game from Pizza to Mona Lisa in 4.7 seconds](docs/demo.gif)
+![Parachute playing the real Wikipedia game on Wikispeedruns, Kamehameha I to Mahjong, in 28.5 seconds](docs/demo.gif)
 
-*The Wikipedia game, from Pizza to Mona Lisa by clicking links (Pizza, Italy, Leonardo da Vinci, Mona Lisa), in 4.7 s with GPT-6.1 Terra in fast mode. This is a rendition at 1x speed, rebuilt from the run's timestamps and screenshots, with a drawn cursor. It is not a screen recording, because the tab runs in the background.*
+*The real Wikipedia game: the [Wikispeedruns](https://wikispeedruns.com) prompt of the day, Kamehameha I to Mahjong by article links only, played in fast mode with GPT-6.1 Terra and the [tips in the task](evals/tasks.json). It took 28.5 s from opening the round to the finish screen, and the site's own clock read 18.2 s and 4 links: Kamehameha I → Hawaiʻi (island) → History of Hawaii → China → Mahjong. This is a rendition at 1x speed, rebuilt from the run's timestamps and screenshots, with a drawn cursor. It is not a screen recording, because the tab runs in the background.*
 
 ## Speed and cost
 
 These numbers come from four fixed tasks, three runs per mode, with GPT-6.1 Terra on a ChatGPT sign-in and the same Chrome for every run. The [raw runs](evals/results) and [full tables](BENCHMARKS.md) are in the repo.
 
-| | Wikipedia game, median | Four tasks, sum of medians | Faster than basic | Success | Cost per run | Cost per minute of running |
+| | Pizza → Mona Lisa, median | Four tasks, sum of medians | Faster than basic | Success | Cost per run | Cost per minute of running |
 |---|---|---|---|---|---|---|
 | Parachute basic (ordinary computer use) | 82.0 s | 123.8 s | 1× | 12/12 | $0.0124 | $0.024 |
 | Parachute standard | 13.5 s | 28.6 s | 4.3× | 12/12 | $0.0085 | $0.068 |
@@ -99,7 +99,7 @@ flowchart TB
   LOOP -->|"--json"| RESULT
 ```
 
-This chart shows where the seconds went on the same Wikipedia game with the same model. The top row is Hermes Agent's browser tools and the bottom row is Parachute fast. Both are measured runs.
+This chart shows where the seconds went on the evals' fixed Wikipedia route, Pizza to Mona Lisa, with the same model. The top row is Hermes Agent's browser tools and the bottom row is Parachute fast. Both are measured runs.
 
 ```mermaid
 gantt
@@ -138,7 +138,7 @@ Parachute is inspired by [OpenAI Skydive](https://help.openai.com/en/articles/20
 | What the model sees | Page text with numbered elements, and a screenshot only when needed | Continuous screen video and microphone audio | A screenshot each turn | Whatever each tool call returns |
 | Model calls per task | Usually one, because the plan carries across page loads | One live session | One per action | One per tool call |
 | How you start it | A CLI command that returns JSON | Typing or speaking in the app | Depends on the harness | A chat turn |
-| Wikipedia game here | 4.8 s median (fast) | Not measured | 82.0 s median (Parachute basic) | 33.7 s, one run |
+| Pizza → Mona Lisa here | 4.8 s median (fast) | Not measured | 82.0 s median (Parachute basic) | 33.7 s, one run |
 | Cost basis | Tokens, or a ChatGPT plan's Codex allowance | A ChatGPT Pro or Business Premium plan's allowance | Tokens | Tokens |
 
 Skydive works in any Mac app, listens to your voice and watches the screen continuously, and Parachute does none of those. Parachute is Chrome only, has no voice, and is built for tasks that run unattended from a script or another agent.
@@ -172,7 +172,7 @@ parachute eval                    # every task in every mode; --only, --modes an
 parachute report evals/results/*.jsonl --baseline evals/baseline-hermes.json
 ```
 
-The evals check success from the end state, meaning the answer, the final URL or the page, and never from what the model says about itself. [`evals/tasks.json`](evals/tasks.json) holds the four tasks: the Wikipedia game, a form, a shop lookup and a site search.
+The evals check success from the end state, meaning the answer, the final URL or the page, and never from what the model says about itself. [`evals/tasks.json`](evals/tasks.json) holds the tasks: a fixed Wikipedia route (Pizza to Mona Lisa), a Wikispeedruns round, a form, a shop lookup and a site search.
 
 ## Replays and captures
 
@@ -190,7 +190,7 @@ For browser tasks, yes. It is a separate project with a different design. Skydiv
 
 ### How fast is it?
 
-In fast mode it finished the Wikipedia game in a median 4.8 s, and four everyday tasks in 15.0 s in total. That is 8.2× faster than screenshot-per-step computer use on the same model.
+In fast mode it finished a fixed Wikipedia route (Pizza to Mona Lisa) in a median 4.8 s, four everyday tasks in 15.0 s in total, and a real Wikispeedruns round in 28.5 s. That is 8.2× faster than screenshot-per-step computer use on the same model.
 
 ### What does a task cost?
 
