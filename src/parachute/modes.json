@@ -1,0 +1,61 @@
+{
+  "about": "Throughput modes. Each key is a setting the agent loop reads; edit values or add a mode. README.md (Modes) says what each setting does; BENCHMARKS.md has the measured speed of each mode.",
+  "modes": {
+    "basic": {
+      "about": "Ordinary computer use: a screenshot every turn, one action per turn, clicks by pixel, fixed waits.",
+      "read": "image",
+      "image": "always",
+      "image_scale": 1.0,
+      "text_budget": 0,
+      "batch": "one",
+      "stream_actions": false,
+      "effort": "medium",
+      "tier": null,
+      "wait": "fixed",
+      "fixed_wait_ms": 1000,
+      "max_output": 2000
+    },
+    "standard": {
+      "about": "Page text with numbered elements, screenshot only on request, every action on the current page in one turn, event-driven waits.",
+      "read": "text",
+      "image": "auto",
+      "image_scale": 0.6,
+      "text_budget": 12000,
+      "batch": "page",
+      "stream_actions": false,
+      "effort": "low",
+      "tier": null,
+      "wait": "events",
+      "quiet_ms": 150,
+      "max_output": 1500
+    },
+    "fast": {
+      "about": "Standard plus no reasoning, actions run as they stream in, and plans that continue across page loads by naming targets by text.",
+      "read": "text",
+      "image": "auto",
+      "image_scale": 0.6,
+      "text_budget": 3000,
+      "batch": "chain",
+      "stream_actions": true,
+      "effort": "none",
+      "tier": null,
+      "wait": "events",
+      "quiet_ms": 100,
+      "max_output": 600
+    },
+    "unlimited": {
+      "about": "Fast plus the priority service tier and the whole page every turn: whatever measures fastest, cost aside.",
+      "read": "text",
+      "image": "auto",
+      "image_scale": 0.6,
+      "text_budget": null,
+      "batch": "chain",
+      "stream_actions": true,
+      "effort": "none",
+      "tier": "priority",
+      "wait": "events",
+      "quiet_ms": 100,
+      "max_output": 600
+    }
+  }
+}

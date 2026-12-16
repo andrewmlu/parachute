@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "parachute-cli"
+version = "0.1.0"
+description = "Skydive for the rest of us. Powerful Agentic Retrieval And Capture Harness for Ultra-fast Task Execution: Chrome tasks with any model."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+keywords = ["browser-automation", "computer-use", "chrome", "cdp", "ai-agent", "llm", "skydive", "fast"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Internet :: WWW/HTTP :: Browsers",
+]
+dependencies = ["websockets>=12", "httpx>=0.27"]
+
+[project.optional-dependencies]
+replay = ["pillow>=10"]
+dev = ["pytest>=8", "ruff>=0.5", "pillow>=10"]
+
+[project.scripts]
+parachute = "parachute.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/andrewmlu/parachute"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/parachute"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003", "E501", "ASYNC109"]

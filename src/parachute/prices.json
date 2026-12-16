@@ -1,0 +1,12 @@
+{
+  "about": "US dollars per million tokens at standard API rates, used to put a dollar figure on every run (a ChatGPT-plan run through Codex is not billed per token; this is its API-equivalent). Edit or add models here. Lookup drops a provider prefix (openai/gpt-6.1-terra -> gpt-6.1-terra).",
+  "source": "https://developers.openai.com/api/docs/pricing and https://openrouter.ai/api/v1/models",
+  "checked": "2026-12-16",
+  "tier_multiplier": {"priority": 2.0},
+  "models": {
+    "gpt-6.1-terra": {"input": 1.0, "cached": 0.05, "output": 5.0},
+    "gpt-6-luna": {"input": 0.1, "cached": 0.01, "output": 0.5},
+    "gpt-6.2-sol": {"input": 2.0, "cached": 0.1, "output": 10.0},
+    "gpt-6.3-astra": {"input": 8.0, "cached": 0.4, "output": 40.0}
+  }
+}

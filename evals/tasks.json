@@ -1,0 +1,30 @@
+{
+  "about": "Fixed eval tasks. Each check is applied by the harness to the run's end state: answer_contains (all, case-insensitive) on the final answer, url_matches (regex) on the final URL, page_contains (all) on the final page text. no_goto forbids typing URLs after the start page.",
+  "tasks": [
+    {
+      "id": "wiki-game",
+      "start": "https://en.wikipedia.org/wiki/Pizza",
+      "goal": "Play the Wikipedia game: starting on the Pizza article, reach the Mona Lisa article by clicking links inside article text only. No search box, no typing URLs, no back button. When you are on the Mona Lisa article, finish.",
+      "hints": "Each article links to related, broader topics. A short route goes from a dish to its country, from the country to a famous person from it, and from that person to their most famous work. Links are in the article body; the infobox and the first paragraphs usually hold the broadest ones.",
+      "check": {"url_matches": "/wiki/Mona_Lisa$", "no_goto": true}
+    },
+    {
+      "id": "form",
+      "start": "https://httpbin.org/forms/post",
+      "goal": "Fill in this pizza order form: customer name 'Parachute Test', telephone '555-0100', email 'test@example.com', size Medium, toppings Bacon and Cheese, then submit the order.",
+      "check": {"page_contains": ["\"custname\": \"Parachute Test\"", "\"size\": \"medium\"", "bacon", "cheese"]}
+    },
+    {
+      "id": "books",
+      "start": "https://books.toscrape.com/",
+      "goal": "Open the Mystery category and find the price of the book 'Sharp Objects'. Answer with the price.",
+      "check": {"answer_contains": ["47.82"]}
+    },
+    {
+      "id": "wiki-search",
+      "start": "https://en.wikipedia.org/wiki/Main_Page",
+      "goal": "Use Wikipedia's search box to open the article on the Python programming language, and answer with the year it first appeared.",
+      "check": {"answer_contains": ["1991"]}
+    }
+  ]
+}

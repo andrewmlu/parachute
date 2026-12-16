@@ -1,0 +1,20 @@
+name: Feature request
+description: A task Parachute can't do yet, or a model, API or harness it should support.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: The task or setup
+      description: What you want to run, and where Parachute falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you suggest
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Measurements (optional)
+      description: If this is about speed or cost, the `parachute eval` or `parachute run --json` output that shows it.

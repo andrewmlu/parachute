@@ -1,0 +1,47 @@
+{
+ "about": "Baseline: Hermes Agent's own browser tools (hermes chat, browser toolset, gpt-6.1-terra at low reasoning, Codex sign-in) on the same tasks and the same Chrome, one run each on 2026-12-16. wall_s is the whole command, including Hermes start-up (boot_s). passed is null where the end state could not be checked from what the run returned. cost_usd is API-equivalent at the prices in src/parachute/prices.json.",
+ "books": {
+  "turns": 5,
+  "input": 6656,
+  "cached": 24208,
+  "output": 352,
+  "model_s": 14.3,
+  "wall_s": 23.39,
+  "cost_usd": 0.0096,
+  "boot_s": 4.9,
+  "passed": true
+ },
+ "wiki-game": {
+  "turns": 11,
+  "input": 8474,
+  "cached": 69926,
+  "output": 911,
+  "model_s": 31.2,
+  "wall_s": 33.72,
+  "cost_usd": 0.0165,
+  "boot_s": 1.2,
+  "passed": true
+ },
+ "form": {
+  "turns": 6,
+  "input": 7615,
+  "cached": 33025,
+  "output": 531,
+  "model_s": 19.7,
+  "wall_s": 22.36,
+  "cost_usd": 0.0119,
+  "boot_s": 1.4,
+  "passed": null
+ },
+ "wiki-search": {
+  "turns": 7,
+  "input": 1755,
+  "cached": 43471,
+  "output": 534,
+  "model_s": 18.5,
+  "wall_s": 20.61,
+  "cost_usd": 0.0066,
+  "boot_s": 1.0,
+  "passed": true
+ }
+}
