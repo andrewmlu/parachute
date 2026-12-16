@@ -7,9 +7,9 @@
 
 Powerful Agentic Retrieval And Capture Harness for Ultra-fast Task Execution. Parachute does a browser task from start to finish in a background Chrome tab. It reads the page, asks a model for a plan (usually in one call), clicks and types each step as the plan streams in, and saves every page it saw. Your agent runs it as one command and gets the answer back as JSON.
 
-![Parachute playing the Wikipedia game from Pizza to Mona Lisa in 5.2 seconds](docs/demo.gif)
+![Parachute playing the Wikipedia game from Pizza to Mona Lisa in 4.7 seconds](docs/demo.gif)
 
-*The Wikipedia game, from Pizza to Mona Lisa by clicking links, in 5.2 s with GPT-6.1 Terra in fast mode. This is a rendition at 1x speed, rebuilt from the run's timestamps and screenshots, with a drawn cursor. It is not a screen recording, because the tab runs in the background.*
+*The Wikipedia game, from Pizza to Mona Lisa by clicking links (Pizza, Italy, Leonardo da Vinci, Mona Lisa), in 4.7 s with GPT-6.1 Terra in fast mode. This is a rendition at 1x speed, rebuilt from the run's timestamps and screenshots, with a drawn cursor. It is not a screen recording, because the tab runs in the background.*
 
 ## Speed and cost
 
@@ -110,13 +110,13 @@ gantt
     Model turn 1 of 11                      :1206, 3589
     Turns 2 to 10, one tool call each       :3589, 29118
     Model writes the answer                 :29118, 33633
-  section Parachute 5.2 s
-    Open tab and read page                  :0, 450
-    Wait for the model's first words        :450, 1687
-    Plan streams in                         :1687, 2640
-    Open Italy                              :2640, 3780
-    Open Leonardo da Vinci                  :3780, 4820
-    Open Mona Lisa and finish               :4820, 5150
+  section Parachute 4.7 s
+    Open tab and read page                  :0, 721
+    Wait for the model's first words        :721, 2319
+    First action streams in                 :2319, 2876
+    Open Italy                              :2876, 3652
+    Open Leonardo da Vinci                  :3652, 4380
+    Open Mona Lisa and finish               :4380, 4683
 ```
 
 | Part | What it does | Code |
