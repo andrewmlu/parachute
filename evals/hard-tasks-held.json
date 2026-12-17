@@ -1,0 +1,62 @@
+{
+ "about": "Harder read-only tasks for testing an advisor or supervisor model: link-only Wikipedia games between distant articles, three-step chains of doctoral advisors, author pages reached from a list, and a cheapest five-star book across a multi-page category (star ratings are icons). These are held aside: never looked at while tuning. Answers checked against the sites on 2026-12-16.",
+ "tasks": [
+  {
+   "id": "game-origami-napoleon",
+   "start": "https://en.wikipedia.org/wiki/Origami",
+   "goal": "Play the Wikipedia game: starting on the Origami article, reach the Napoleon article by clicking links inside article text only. No search box, no typing URLs. When you are on the Napoleon article, finish.",
+   "hints": "Links are in the article body.",
+   "check": {
+    "url_matches": "/wiki/Napoleon$",
+    "no_goto": true
+   }
+  },
+  {
+   "id": "game-lighthouse-jazz",
+   "start": "https://en.wikipedia.org/wiki/Lighthouse",
+   "goal": "Play the Wikipedia game: starting on the Lighthouse article, reach the Jazz article by clicking links inside article text only. No search box, no typing URLs. When you are on the Jazz article, finish.",
+   "hints": "Links are in the article body.",
+   "check": {
+    "url_matches": "/wiki/Jazz$",
+    "no_goto": true
+   }
+  },
+  {
+   "id": "advisors-turing",
+   "start": "https://en.wikipedia.org/wiki/Alan_Turing",
+   "goal": "Find the doctoral advisor of the doctoral advisor of Alan Turing's doctoral advisor, by following each person's Wikipedia article in turn. Answer with the three names in order.",
+   "hints": "The doctoral advisor is listed in each person's infobox. Answer only from the articles.",
+   "check": {
+    "answer_contains": [
+     "Church",
+     "Veblen",
+     "Moore"
+    ]
+   }
+  },
+  {
+   "id": "quotes-born-earliest-p3",
+   "start": "https://quotes.toscrape.com/page/3/",
+   "goal": "Of the authors quoted on this page, who was born earliest, and where? Check each author's page (the 'about' link) rather than relying on memory.",
+   "hints": "Each quote has an '(about)' link to its author's page with the birth date and place.",
+   "check": {
+    "answer_contains": [
+     "Emerson",
+     "Boston"
+    ]
+   }
+  },
+  {
+   "id": "books-seqart-five",
+   "start": "https://books.toscrape.com/",
+   "goal": "In the Sequential Art category, find the cheapest book rated five stars. Go through every page of the category. Answer with its title and price.",
+   "hints": "Star ratings are shown as icons on each book.",
+   "check": {
+    "answer_contains": [
+     "Fruits Basket, Vol. 2",
+     "11.64"
+    ]
+   }
+  }
+ ]
+}

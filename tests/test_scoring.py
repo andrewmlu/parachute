@@ -78,5 +78,14 @@ def test_report_compares_modes_to_a_baseline_and_skydive():
     rows = [{"task": "a", "mode": "fast", "passed": True, "wall_s": 2.0, "steps": 1, "cost_usd": 0.001},
             {"task": "a", "mode": "fast", "passed": True, "wall_s": 4.0, "steps": 1, "cost_usd": 0.003}]
     out = report(rows, {"a": {"wall_s": 30.0, "cost_usd": 0.01, "turns": 5}})
-    assert "| fast | 2 | 2/2 | 3.0 | 10.0× |  | 0.0020 | 2.40 | 1.9× cheaper | 18× cheaper |" in out
+    assert "| fast | 2 | 2/2 | 3.0 | 10.0× |  | 0.0020 | 2.40 | about 50× more | about 500× more |" in out
     assert "| a | Hermes baseline | 1 | 1/1 | 30.0 |" in out
+
+
+def test_result_rows_name_saved_files_without_machine_paths():
+    from parachute.evals import no_machine_paths
+    row = no_machine_paths({"log": "/home/u/caps/2026-12-16/a.jsonl", "image": "/home/u/caps/2026-12-16/b.jpg",
+                            "page_text": None, "pages": [{"step": 1, "image": "/x/2026-12-16/c.jpg",
+                                                          "text": "/x/2026-12-16/c.txt"}], "key_pages": []})
+    assert row == {"log": "2026-12-16/a.jsonl", "image": "2026-12-16/b.jpg", "page_text": None,
+                   "pages": [{"step": 1, "image": "2026-12-16/c.jpg", "text": "2026-12-16/c.txt"}], "key_pages": []}

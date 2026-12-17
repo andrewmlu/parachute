@@ -29,7 +29,7 @@ def test_bare_objects_and_prose_are_handled():
 
 
 def test_objects_without_a_verb_are_ignored():
-    assert feed_all(['{"actions":[{"note":"x"},{"scroll":"down"}]}']) == [{"scroll": "down"}]
+    assert feed_all(['{"actions":[{"why":"x"},{"scroll":"down"}]}']) == [{"scroll": "down"}]
 
 
 def test_by_text_tells_which_targets_survive_a_page_load():

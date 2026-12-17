@@ -27,6 +27,7 @@
     {
       "id": "form",
       "start": "https://httpbin.org/forms/post",
+      "read_only": false,
       "goal": "Fill in this pizza order form: customer name 'Parachute Test', telephone '555-0100', email 'test@example.com', size Medium, toppings Bacon and Cheese, then submit the order.",
       "check": {
         "page_contains": [

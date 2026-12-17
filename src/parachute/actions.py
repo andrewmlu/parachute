@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-VERBS = ("click", "type", "select", "key", "scroll", "goto", "back", "look", "wait", "done")
+VERBS = ("click", "type", "select", "key", "scroll", "goto", "back", "look", "wait", "done", "fail", "note", "find", "keep")
 
 
 class StreamParser:
@@ -58,7 +58,7 @@ def by_text(action: dict) -> bool:
     target = action.get(v)
     if v in ("click", "type", "select"):
         return isinstance(target, str) and not target.isdigit()
-    return v in ("key", "scroll", "goto", "back", "wait", "done", "look")
+    return v in ("key", "scroll", "goto", "back", "wait", "done", "fail", "note", "find", "look", "keep")
 
 
 def describe(action: dict, result: dict | None = None) -> str:
@@ -66,10 +66,13 @@ def describe(action: dict, result: dict | None = None) -> str:
     v = verb(action)
     target = action.get(v)
     label = (result or {}).get("label")
-    s = {"click": f"click {json.dumps(target)}", "type": f"type {json.dumps(action.get('text', ''))} into {json.dumps(target)}",
-         "select": f"select {json.dumps(action.get('option'))} in {json.dumps(target)}"}.get(v) or json.dumps(action)
+    js = lambda x: json.dumps(x, ensure_ascii=False)  # noqa: E731  (readable text, fewer tokens than \u escapes)
+    s = {"click": f"click {js(target)}", "type": f"type {js(action.get('text', ''))} into {js(target)}",
+         "select": f"select {js(action.get('option'))} in {js(target)}"}.get(v) or js(action)
     if label and v in ("click", "type", "select") and str(label) != str(target):
         s += f" ({label})"
+    if v == "find" and result and "page" in result:
+        s += f' on {result["page"]}: ' + (f'"{result["kept"]}"' if result.get("kept") else "not found")
     if action.get("enter"):
         s += " + Enter"
     if result and result.get("error"):
@@ -83,8 +86,19 @@ ACTIONS_HELP = """Reply with one JSON object and nothing else: {"actions": [acti
 {"select": N, "option": "..."}              choose a dropdown option
 {"key": "Enter"}   {"scroll": "down"}   {"back": true}   {"goto": "https://..."}   {"wait": 1}
 {"look": true}                              attach a screenshot to your next turn, when the text is not enough
-{"done": "answer"}                          the task is finished: the answer, or "done". Use it only when the task
-                                            is complete (or truly impossible), never to give up while options remain"""
+{"find": "text"}                            show every place the text appears on this page, to read what is
+                                            not in the part you are shown (to click a link, just name its text).
+                                            Results show on your next turn only, so note what you need from them.
+                                            Finds can go anywhere in a plan, e.g. one per page as you visit pages
+{"note": "..."}                             keep facts for later turns. Pages you leave are not shown again, so
+                                            note what the task needs from a page before leaving it (counts, values,
+                                            which page you are on); your notes are shown on every turn
+{"keep": "what it shows"}                   mark this page as one that holds what the task asks for, so the caller
+                                            gets its full-page picture (e.g. a confirmation, a result, a total)
+{"done": "answer"}                          the task is finished: the answer, or "done". Answer from what the
+                                            pages showed (notes, this page, find results), not from memory
+{"fail": "why"}                             the task cannot be finished (a robot check, a sign-in wall, the thing
+                                            does not exist); never to give up while options remain"""
 
 BATCH_RULES = {
     "one": "Give exactly one action per turn.",

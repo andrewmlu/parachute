@@ -5,13 +5,19 @@ build-backend = "hatchling.build"
 [project]
 name = "parachute-cli"
 version = "0.1.0"
-description = "Skydive for the rest of us. Powerful Agentic Retrieval And Capture Harness for Ultra-fast Task Execution: Chrome tasks with any model."
+description = "Skydive for the rest of us. Powerful agentic retrieval and capture harness for ultra-fast task execution: Chrome tasks with any model, from one CLI."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 keywords = ["browser-automation", "computer-use", "chrome", "cdp", "ai-agent", "llm", "skydive", "fast"]
 classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Operating System :: OS Independent",
   "Topic :: Internet :: WWW/HTTP :: Browsers",
 ]
@@ -26,9 +32,15 @@ parachute = "parachute.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/andrewmlu/parachute"
+Changelog = "https://github.com/andrewmlu/parachute/blob/main/CHANGELOG.md"
+Issues = "https://github.com/andrewmlu/parachute/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/parachute"]
+
+[tool.hatch.build.targets.sdist]
+# The source, tests and docs a packager needs; recorded runs and the demo images stay in the repository.
+include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

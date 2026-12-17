@@ -1,5 +1,8 @@
 """Tab's navigation bookkeeping, driven by recorded CDP event sequences (no browser)."""
 
+import asyncio
+import time
+
 from parachute.browser import Tab
 
 
@@ -50,3 +53,40 @@ def test_a_subframe_that_stops_loading_does_not_end_the_wait():
     bus.fire("Page.frameStartedNavigating", frameId="F", navigationType="differentDocument")
     bus.fire("Page.frameStoppedLoading", frameId="ad-frame")
     assert not tab.loaded.is_set()
+
+
+def test_a_page_whose_timers_never_fire_still_settles():
+    # Recorded on a raw JSON file served as text/plain: Chrome never ran the page's setTimeout, so the quiet-DOM
+    # wait never answered and the run ended with an error.
+    class Silent(EventBus):
+        async def send(self, method, params=None, session=None, timeout=30):
+            await asyncio.sleep(timeout)
+            raise TimeoutError
+    tab = tab_on(Silent())
+    t = time.perf_counter()
+    asyncio.run(tab.settle(max_ms=300, nav_grace_ms=0))
+    assert time.perf_counter() - t < 1.5
+
+
+def test_a_page_dialog_is_answered_safely_and_shown_in_the_next_read():
+    # An alert left open blocks every script call to the page, so the next read timed out and the run ended.
+    class Bus(EventBus):
+        def __init__(self):
+            super().__init__()
+            self.sent = []
+
+        async def send(self, method, params=None, session=None, timeout=30):
+            self.sent.append((method, params))
+            return {}
+
+    async def go():
+        bus = Bus()
+        tab = tab_on(bus)
+        bus.fire("Page.javascriptDialogOpening", type="confirm", message="Delete this list?")
+        bus.fire("Page.javascriptDialogOpening", type="alert", message="Saved")
+        bus.fire("Page.javascriptDialogOpening", sid="other", type="alert", message="not ours")
+        await asyncio.sleep(0)
+        return bus.sent, tab.dialogs
+    sent, dialogs = asyncio.run(go())
+    assert sent == [("Page.handleJavaScriptDialog", {"accept": False}), ("Page.handleJavaScriptDialog", {"accept": True})]
+    assert dialogs == ['confirm "Delete this list?" (cancelled)', 'alert "Saved" (closed)']

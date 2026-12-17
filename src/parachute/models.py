@@ -5,6 +5,7 @@ Every API streams text; the agent parses actions out of the stream as each line 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
@@ -16,6 +17,7 @@ from pathlib import Path
 import httpx
 
 from . import __version__
+from .cdp import SetupError
 
 APIS = {
     # name: wire format, base URL, where the credential comes from
@@ -52,8 +54,26 @@ class Reply:
     tier: str | None = None
 
 
-class AuthError(RuntimeError):
+class AuthError(SetupError):
     pass
+
+
+class UsageLimit(SetupError):
+    """The plan's allowance is used up; trying again before it resets cannot work."""
+
+
+class Retryable(RuntimeError):
+    """A failure worth one more try: rate limit or server error."""
+
+
+def resets_in(body: str) -> str:
+    """' (resets in about N min)' from a usage-limit reply that says when, else ''."""
+    try:
+        err = json.loads(body).get("error", {})
+    except ValueError:
+        return ""
+    secs = err.get("resets_in_seconds") or (err.get("resets_at") and err["resets_at"] - time.time())
+    return f" (resets in about {max(1, round(secs / 60))} min)" if secs else ""
 
 
 def codex_token(auth_file: str | None = None) -> tuple[str, str | None]:
@@ -107,7 +127,7 @@ class Decider:
                 raise AuthError(f"set {spec['key_env']} to use api {api!r}")
         self.extra = extra or {}
         self.json_mode = json_mode    # ask for a JSON object, so the reply ends when the object closes
-        self.client = httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), http2=False)
+        self.client = httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10), http2=False)
 
     async def aclose(self):
         await self.client.aclose()
@@ -153,9 +173,34 @@ class Decider:
         path = "/responses" if self.wire == "responses" else "/chat/completions"
         body = self._body(instructions, parts, effort, tier, cache_key, max_output)
         t0 = time.perf_counter()
+        for attempt in (1, 2):           # one retry for a request that fails before any text arrives
+            try:
+                async for delta in self._attempt(path, body, reply, t0):
+                    yield delta
+                break
+            except (httpx.TransportError, Retryable) as e:
+                if reply.text or attempt == 2:
+                    raise RuntimeError(f"{self.api}: {type(e).__name__}: {e}"[:300]) from e
+                await asyncio.sleep(0.5)
+        reply.total_s = time.perf_counter() - t0
+
+    async def _attempt(self, path: str, body: dict, reply: Reply, t0: float) -> AsyncGenerator[str, None]:
         async with self.client.stream("POST", self.base_url + path, json=body, headers=self.headers) as r:
             if r.status_code != 200:
-                detail = (await r.aread()).decode(errors="replace")[:600]
+                body = detail = (await r.aread()).decode(errors="replace")[:600]
+                try:                          # the API's own one-line message, when it sends one
+                    err = json.loads(detail).get("error", {})
+                    detail = f"{err.get('code') or err.get('type')}: {err.get('message')}" if err else detail
+                except ValueError:
+                    pass
+                if r.status_code == 401 and self.api == "codex":
+                    raise AuthError(f"codex refused the sign-in ({detail}); a newer sign-in elsewhere can replace "
+                                    "it: run any `codex` command, or pass --auth-file with a current one")
+                if r.status_code == 429 and "usage_limit" in body:
+                    raise UsageLimit(f"the {self.api} usage limit is reached{resets_in(body)}: wait for it to "
+                                     "reset, or pass another --api")
+                if r.status_code in (429, 500, 502, 503, 504):
+                    raise Retryable(f"{r.status_code}: {detail}")
                 raise RuntimeError(f"{self.api} {r.status_code}: {detail}")
             async for line in r.aiter_lines():
                 if not line.startswith("data:"):
@@ -170,7 +215,6 @@ class Decider:
                         reply.first_token_s = time.perf_counter() - t0
                     reply.text += delta
                     yield delta
-        reply.total_s = time.perf_counter() - t0
 
     def _delta(self, ev: dict, reply: Reply) -> str:
         if self.wire == "responses":

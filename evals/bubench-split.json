@@ -1,0 +1,48 @@
+{
+ "about": "BU Bench V2.1 task ids. 30 drawn at random (seed 20261216) from the 192 eligible tasks, then split in draw order into 15 tuned on and 15 held aside, before any run. The tasks themselves stay encrypted in the benchmark's repository.",
+ "benchmark": "browser-use/benchmark BU_Bench_V2.enc (V2.1)",
+ "tuned": [
+  "bu2-017",
+  "bu2-021",
+  "bu2-042",
+  "bu2-056",
+  "bu2-069",
+  "bu2-117",
+  "bu2-126",
+  "bu2-132",
+  "bu2-140",
+  "bu2-148",
+  "bu2-161",
+  "bu2-164",
+  "bu2-167",
+  "bu2-179",
+  "bu2-194"
+ ],
+ "held": [
+  "bu2-009",
+  "bu2-014",
+  "bu2-037",
+  "bu2-083",
+  "bu2-085",
+  "bu2-093",
+  "bu2-110",
+  "bu2-115",
+  "bu2-116",
+  "bu2-123",
+  "bu2-133",
+  "bu2-154",
+  "bu2-162",
+  "bu2-172",
+  "bu2-180"
+ ],
+ "excluded": {
+  "bu2-011": "Amazon: the agent Chrome is signed in to a real account, and Amazon shows a bot check",
+  "bu2-064": "Amazon: the agent Chrome is signed in to a real account, and Amazon shows a bot check",
+  "bu2-169": "Amazon: the agent Chrome is signed in to a real account, and Amazon shows a bot check",
+  "bu2-047": "builds a shopping cart",
+  "bu2-142": "builds a shopping cart",
+  "bu2-144": "adds an item to a basket",
+  "bu2-050": "needs a LinkedIn sign-in",
+  "bu2-190": "sends messages to a site's chat assistant"
+ }
+}

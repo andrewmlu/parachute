@@ -1,0 +1,62 @@
+{
+ "about": "Harder read-only tasks for testing an advisor or supervisor model: link-only Wikipedia games between distant articles, three-step chains of doctoral advisors, author pages reached from a list, and a cheapest five-star book across a multi-page category (star ratings are icons). Tuned here; hard-tasks-held.json holds the tasks kept aside. Answers checked against the sites on 2026-12-16.",
+ "tasks": [
+  {
+   "id": "game-tardigrade-bach",
+   "start": "https://en.wikipedia.org/wiki/Tardigrade",
+   "goal": "Play the Wikipedia game: starting on the Tardigrade article, reach the Johann Sebastian Bach article by clicking links inside article text only. No search box, no typing URLs. When you are on the Johann Sebastian Bach article, finish.",
+   "hints": "Links are in the article body.",
+   "check": {
+    "url_matches": "/wiki/Johann_Sebastian_Bach$",
+    "no_goto": true
+   }
+  },
+  {
+   "id": "game-bubblewrap-byzantine",
+   "start": "https://en.wikipedia.org/wiki/Bubble_wrap",
+   "goal": "Play the Wikipedia game: starting on the Bubble wrap article, reach the Byzantine Empire article by clicking links inside article text only. No search box, no typing URLs. When you are on the Byzantine Empire article, finish.",
+   "hints": "Links are in the article body.",
+   "check": {
+    "url_matches": "/wiki/Byzantine_Empire$",
+    "no_goto": true
+   }
+  },
+  {
+   "id": "advisors-feynman",
+   "start": "https://en.wikipedia.org/wiki/Richard_Feynman",
+   "goal": "Find the doctoral advisor of the doctoral advisor of Richard Feynman's doctoral advisor, by following each person's Wikipedia article in turn. Answer with the three names in order.",
+   "hints": "The doctoral advisor is listed in each person's infobox. Answer only from the articles.",
+   "check": {
+    "answer_contains": [
+     "Wheeler",
+     "Herzfeld",
+     "Hasen"
+    ]
+   }
+  },
+  {
+   "id": "quotes-born-earliest",
+   "start": "https://quotes.toscrape.com/page/2/",
+   "goal": "Of the authors quoted on this page, who was born earliest, and where? Check each author's page (the 'about' link) rather than relying on memory.",
+   "hints": "Each quote has an '(about)' link to its author's page with the birth date and place.",
+   "check": {
+    "answer_contains": [
+     "Twain",
+     "Florida"
+    ]
+   }
+  },
+  {
+   "id": "books-fantasy-five",
+   "start": "https://books.toscrape.com/",
+   "goal": "In the Fantasy category, find the cheapest book rated five stars. Go through every page of the category. Answer with its title and price.",
+   "hints": "Star ratings are shown as icons on each book.",
+   "check": {
+    "answer_contains": [
+     "Every Heart a Doorway",
+     "12.16"
+    ]
+   }
+  }
+ ]
+}

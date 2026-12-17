@@ -17,6 +17,10 @@ class CDPError(RuntimeError):
     pass
 
 
+class SetupError(RuntimeError):
+    """Something to fix before any run can work, such as Chrome or the model sign-in; the message says what to do."""
+
+
 def _version(endpoint: str) -> dict:
     with urllib.request.urlopen(endpoint.rstrip("/") + "/json/version", timeout=5) as r:
         return json.load(r)
@@ -35,9 +39,13 @@ class CDP:
     async def connect(cls, endpoint: str = "http://127.0.0.1:9222") -> CDP:
         """Connect to a browser by its DevTools HTTP endpoint or a ws:// URL."""
         url = endpoint
-        if endpoint.startswith("http"):
-            url = (await asyncio.to_thread(_version, endpoint))["webSocketDebuggerUrl"]
-        ws = await websockets.connect(url, max_size=None, ping_interval=None)
+        try:
+            if endpoint.startswith("http"):
+                url = (await asyncio.to_thread(_version, endpoint))["webSocketDebuggerUrl"]
+            ws = await websockets.connect(url, max_size=None, ping_interval=None)
+        except (OSError, ValueError, KeyError, websockets.WebSocketException) as e:
+            raise SetupError(f"can't reach Chrome at {endpoint}: start Chrome with --remote-debugging-port=9222 "
+                             "(see the README), or point --cdp at one that is running") from e
         return cls(ws)
 
     async def send(self, method: str, params: dict | None = None, session: str | None = None,

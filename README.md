@@ -5,73 +5,186 @@
 [![ci](https://github.com/andrewmlu/parachute/actions/workflows/ci.yml/badge.svg)](https://github.com/andrewmlu/parachute/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Powerful Agentic Retrieval And Capture Harness for Ultra-fast Task Execution. Parachute does a browser task from start to finish in a background Chrome tab. It reads the page, asks a model for a plan (usually in one call), clicks and types each step as the plan streams in, and saves every page it saw. Your agent runs it as one command and gets the answer back as JSON.
+Powerful agentic retrieval and capture harness for ultra-fast task execution. Parachute does a browser task in a background Chrome tab: it reads the page as text, asks a model for a plan, and acts on each step as the plan streams in. An agent calls it as one command and gets the answer back as JSON. It is inspired by [OpenAI Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) and [Freefall](https://github.com/walidboulanouar/freefall).
 
-![Parachute playing the real Wikipedia game on Wikispeedruns, Kamehameha I to Mahjong, in 28.5 seconds](docs/demo.gif)
+![Parachute playing a real Wikispeedruns round, Kamehameha I to Mahjong, in 20.9 seconds](docs/demo.gif)
 
-*The real Wikipedia game: the [Wikispeedruns](https://wikispeedruns.com) prompt of the day, Kamehameha I to Mahjong by article links only, played in fast mode with GPT-6.1 Terra and the [tips in the task](evals/tasks.json). It took 28.5 s from opening the round to the finish screen, and the site's own clock read 18.2 s and 4 links: Kamehameha I → Hawaiʻi (island) → History of Hawaii → China → Mahjong. This is a rendition at 1x speed, rebuilt from the run's timestamps and screenshots, with a drawn cursor. It is not a screen recording, because the tab runs in the background.*
+*A real [Wikispeedruns](https://wikispeedruns.com) round in 20.9 s with GPT-6.1 Terra, drawn from the run's saved screenshots: the bottom line shows each step as it happens ("Thinking…" while the model reads the page), and the clock is the run's real time.*
 
-## Speed and cost
+## What it is for
 
-These numbers come from four fixed tasks, three runs per mode, with GPT-6.1 Terra on a ChatGPT sign-in and the same Chrome for every run. The [raw runs](evals/results) and [full tables](BENCHMARKS.md) are in the repo.
+Parachute is for tasks an agent would otherwise do by clicking through a browser one tool call at a time: look something up across a few pages, read a value off a site, fill in a multi-step form, check what a page says now. You give it a goal and a start page, it works in a tab of a Chrome you already have running, and it returns the answer, the page it ended on and a picture of that page. It is built to run unattended, from a terminal or from another agent, and several runs can go at once.
 
-| | Pizza → Mona Lisa, median | Four tasks, sum of medians | Faster than basic | Success | Cost per run | Cost per minute of running |
-|---|---|---|---|---|---|---|
-| Parachute basic (ordinary computer use) | 82.0 s | 123.8 s | 1× | 12/12 | $0.0124 | $0.024 |
-| Parachute standard | 13.5 s | 28.6 s | 4.3× | 12/12 | $0.0085 | $0.068 |
-| **Parachute fast** (default) | **4.8 s** | **15.0 s** | **8.2×** | 12/12 | **$0.0012** | **$0.018** |
-| Parachute unlimited | 4.7 s | 11.8 s | 10.5× | 12/12 | $0.0046 | $0.085 |
-| Hermes Agent browser tools, same model, one run per task | 33.7 s | 100.1 s | 1.2× | 3 of 3 checkable | $0.0112 | $0.027 |
-| OpenAI Skydive, Default speed (estimate) | not measured | not measured | | | about $0.006 at 4.8 s | about $0.077 |
-| OpenAI Skydive, Fastest speed (estimate) | not measured | not measured | | | about $0.057 at 4.8 s | about $0.71 |
-
-Parachute's costs are what its tokens would cost on the OpenAI API. On a ChatGPT sign-in the tokens come out of the plan's Codex allowance instead.
-
-Skydive has no per-token price, so its rows are estimates. It spends a ChatGPT plan's allowance, and OpenAI publishes how many hours of Skydive a week each plan buys if all of it goes to Skydive. Pro 100 ($100 a month) buys 5 hours, Pro 200 buys 10, and Pro 500 buys 25 at Default or 2.7 at Fastest ([OpenAI help](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac)). Plan price divided by hours a month (weekly hours × 52 ÷ 12) gives about $4.62 an hour at Default and $42.74 at Fastest. Nobody has measured Skydive's time on these tasks, so its cost per run assumes it matches Parachute fast's 4.8 s on the Wikipedia game. At the same speed, Parachute fast costs about 4.3× less than Skydive Default and about 40× less than Skydive Fastest.
+It is not a scraper for thousands of pages, it does not get past bot checks or sign-in walls, and it drives Chrome and Chromium only.
 
 ## Install
 
-Parachute needs Python 3.11 or later and a Chrome it can reach over the DevTools protocol.
+You need Python 3.11 or later and Chrome or Chromium.
 
 ```bash
-uv tool install "git+https://github.com/andrewmlu/parachute"     # or: pip install "git+https://github.com/andrewmlu/parachute"
+uv tool install git+https://github.com/andrewmlu/parachute
+# or
+pip install git+https://github.com/andrewmlu/parachute
 ```
 
-Start a Chrome for it with a profile of its own.
+Its PyPI name will be `parachute-cli`. The PyPI package named `parachute` is an unrelated drone tool.
+
+## First run
+
+Parachute drives a Chrome that listens on a debugging port. Start one with a profile of its own, so it never touches your everyday browser, and sign that profile in only where you want Parachute to act:
 
 ```bash
-google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.parachute/chrome"   # macOS: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=9222 --user-data-dir="$HOME/.parachute/chrome"   # macOS
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.parachute/chrome"                                                 # Linux
 ```
 
-Run a task. The default `--api codex` uses the ChatGPT sign-in that [Codex](https://github.com/openai/codex) already holds after `codex login`, so you need no API key.
+`parachute doctor` checks Chrome and the model sign-in without calling the model:
+
+```
+$ parachute doctor
+ok    Chrome at http://127.0.0.1:9222: Chrome/160.0.8195.19
+ok    codex sign-in found for gpt-6.1-terra (not called: doctor spends nothing)
+```
+
+If either is missing, it says what to run instead. Then a first task:
+
+```
+$ parachute run "Open the Mystery category and find the price of 'Sharp Objects'." --start https://books.toscrape.com/
+[task] step 1: click "Mystery" [first token 1.1s]
+[task] done in 2.2s, 1 steps, $0.0019 API-equivalent
+  answer: Sharp Objects costs £47.82.
+```
+
+The cost is what the tokens would cost at the model's API prices, whichever way you pay for them.
+
+## Commands
+
+Examples below are from real runs, with long paths shortened to `…` and long JSON trimmed.
+
+### run
+
+`run` does a task now and prints the answer. Add `--json` for one result object a program can read:
+
+```
+$ parachute run "What is the population of Lisbon, according to its Wikipedia article?" --start https://en.wikipedia.org/wiki/Lisbon --json
+{"status": "done", "answer": "According to [Wikipedia](https://en.wikipedia.org/wiki/Lisbon), Lisbon’s estimated population was **658,236 in 2025**, within its administrative limits.",
+ "final_url": "https://en.wikipedia.org/wiki/Lisbon", "steps": 2, "wall_s": 4.991, "cost_usd": 0.004643,
+ "image": "…/2026-12-16/181650.562_en.wikipedia.org_8CF419F7.jpg", "page_text": "…/181647.534_en.wikipedia.org_8CF419F7.txt",
+ "key_pages": [{"step": 1, "title": "Lisbon - Wikipedia", "why": "Lisbon Wikipedia article, including its 2025 population figures", …}], …}
+```
+
+Useful options: `--mode` (below), `--timeout 120` and `--max-cost 0.10` to bound a run, `--max-steps`, `--keep-tab` to leave the tab open, and `--task FILE` (or `--task -` for stdin) to run several tasks given as JSON lines, each in its own tab.
+
+### start, status, steer, wait, stop, resume, runs
+
+`start` runs a task in the background and prints its id at once:
+
+```
+$ parachute start "List the title and price of every book on the first page of the Travel category, one per line." --start https://books.toscrape.com/
+{"id": "20261216-181652-88efdc", "dir": "…/runs/20261216-181652-88efdc", "pid": 32075, "status": "running"}
+
+$ parachute status 20261216-181652-88efdc
+20261216-181652-88efdc  running  4s  $0.0018  List the title and price of every book on the first page of the Travel category, one per line.
+  page: Travel | Books to Scrape - Sandbox (https://books.toscrape.com/catalogue/category/books/travel_2/index.html)
+  1. click "Travel" → Travel | Books to Scrape - Sandbox (https://books.toscrape.com/catalogue/category/books/travel_2/index.html)
+```
+
+`steer` changes the task while it runs; the run reads it at its next step. `wait` blocks until the run ends, without polling, and prints the result:
+
+```
+$ parachute steer 20261216-181652-88efdc "Only the three cheapest books, with their prices."
+$ parachute wait 20261216-181652-88efdc
+{"status": "done", "wall_s": 15.275, "answer": "The Road to Little Dribbling: Adventures of an American in Britain (Notes From a Small Island #2) — £23.21\n1,000 Places to See Before You Die — £26.08\nThe Great Railway Bazaar — £30.54", …}
+```
+
+The rest:
 
 ```bash
-parachute run "Open the Mystery category and find the price of 'Sharp Objects'." --start https://books.toscrape.com/
+parachute status ID --follow     # print again each time the run moves, until it ends; --json for a program
+parachute stop ID                # end the run at its next step (status stopped)
+parachute resume ID              # carry on from its steps so far, in the tab a hand-off left open
+parachute runs                   # recent runs, newest first, and which are still running
 ```
 
+### Pages and key pages
+
+Every page a run reads is saved, as a screenshot and as text. The result lists them under `pages`. The model can mark the pages that hold what was asked for, and those come back as `key_pages`, each with a full-page screenshot and a line saying why. `image` is a full-page screenshot of where the run ended, so a total at the bottom of the page is in it.
+
+`page` gets any of them:
+
 ```
-done in 2.3s, 1 steps, $0.0016 API-equivalent
-answer: The price of 'Sharp Objects' is £47.82.
-log: ~/.parachute/captures/2026-12-16/040925_task.jsonl
+$ parachute page 20261216-181652-88efdc --step 1
+id: 20261216-181652-88efdc
+status: done
+step: 1
+title: All products | Books to Scrape - Sandbox
+url: https://books.toscrape.com/
+image: …/2026-12-16/181652.435_books.toscrape.com_B79E2D86.jpg
+text: …/2026-12-16/181652.435_books.toscrape.com_B79E2D86.txt
 ```
 
-## Use it from your agent
+Without `--step`, `page ID` takes a fresh full-page screenshot of the page the run is on, if its tab is still open.
 
-Any agent that can run a shell command can use Parachute, including Claude Code, Codex and Hermes Agent. With `--json` it prints one result object with `done`, `answer`, `final_url`, `wall_s`, `steps`, `cost_usd` and `log`.
+### replay
+
+`replay` turns a run's saved screenshots and timestamps into a GIF, WebP or MP4 like the one above. It needs Pillow, which the `replay` extra installs (`uv tool install "parachute-cli[replay] @ git+https://github.com/andrewmlu/parachute"`), and ffmpeg for MP4.
 
 ```bash
-parachute run "GOAL" --start URL --json
+parachute replay …/2026-12-16/134730_wikispeedruns.jsonl --out demo.gif
 ```
 
-For Hermes Agent, copy [`integrations/hermes/SKILL.md`](integrations/hermes/SKILL.md) into your skills folder and set `PARACHUTE_SAVE_DIR` to the folder where you keep browser captures.
+Each run's log is the `log` field of its result.
 
-For Claude Code or Codex, paste this prompt.
+## Modes
 
-> Install Parachute with `uv tool install "git+https://github.com/andrewmlu/parachute"`, read its README, then use `parachute run "<goal>" --start <url> --json` for any browser task I give you, instead of clicking step by step.
+Each mode trades cost for speed. Times are the sum of the median times over four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, all 12 passed in every mode. The first row is [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s own browser tools on the same model, one run per task.
+
+| Mode | What the model reads | Actions per model call | Time | Cost per run | Cost per hour running |
+|---|---|---|---|---|---|
+| Hermes browser tools | | one | 100.1 s | $0.0112 | $1.60 |
+| `basic` | a screenshot every turn; clicks by pixel | one | 56.2 s | $0.0108 | $2.80 |
+| `standard` | 12,000 characters of page text, a screenshot on request | every action on the current page | 24.2 s | $0.0073 | $4.31 |
+| `fast` (default) | 3,000 characters around the visible part, plus `find` for the rest | a whole plan, run as it streams | 17.1 s | $0.0031 | $2.46 |
+| `unlimited` | the whole page, at priority prices | a whole plan, run as it streams | 16.2 s | $0.0507 | $46.56 |
+
+`parachute modes` lists them, and `--set key=value` overrides any setting in [`modes.json`](src/parachute/modes.json) for one run.
+
+## Read-only by default
+
+Parachute does not stop to ask before an irreversible step. So runs are read-only unless you say otherwise: a click on a control labelled buy, add to cart, pay, send, post, delete, follow or sign in is refused, and the model is told why. Pass `--no-read-only`, or `"read_only": false` in a task, when the goal is to press such a button, such as submitting a form. The guard reads labels only: pressing Enter in a field, or a button with no readable label, still goes through.
+
+Page dialogs are closed as they open, and confirm and prompt dialogs are cancelled, so a dialog never approves anything. A password a password manager has filled reads as `(filled)`, so its value never reaches the model or the saved page text.
+
+## Models and sign-in
+
+| Decision API | `--api` | Credential | Run live |
+|---|---|---|---|
+| ChatGPT sign-in through the Codex endpoint | `codex` (default) | the sign-in Codex keeps in `~/.codex/auth.json`, read and never written | yes, every number here |
+| OpenAI API | `openai` | `OPENAI_API_KEY` | no; request format unit-tested |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | no; request format unit-tested |
+| Any Chat Completions server (vLLM, Ollama, Gemini's OpenAI endpoint) | `chat --base-url URL` | `PARACHUTE_API_KEY` | no; request format unit-tested |
+
+The default model is `gpt-6.1-terra`; choose another with `--model`. The prices behind the cost figures are in [`prices.json`](src/parachute/prices.json). The page text, and a screenshot when one is used, go to the API you chose and nowhere else; there is no telemetry.
+
+## From an agent
+
+Any agent that can run a shell command can use Parachute: Claude Code, Codex, Hermes Agent. For Hermes, copy [`integrations/hermes/SKILL.md`](integrations/hermes/SKILL.md) into your skills folder. For the others, a prompt like this works:
+
+> Install Parachute with `uv tool install git+https://github.com/andrewmlu/parachute`, read its README, then use `parachute run "<goal>" --start <url> --json` for any browser task I give you, instead of clicking step by step.
+
+The JSON result has `status`, `reason`, `answer`, `final_url`, `wall_s`, `steps`, `cost_usd`, `notes`, `log`, `image`, `page_text`, `tab` (set when the tab was left open), `pages` and `key_pages`. The exit code follows the status:
+
+| Exit code | Status |
+|---|---|
+| 0 | `done` |
+| 1 | `failed` (the model gave up; `reason` says why) or `max_steps` |
+| 2 | bad arguments |
+| 3 | `timeout`, `over_budget` or `stopped` |
+| 4 | `error`, including setup problems: no Chrome, no sign-in, a used-up usage limit |
+| 5 | still running (from `wait --timeout`) |
+| 6 | `handoff`: a plugin stopped the run for a person's step and left the tab open |
 
 ## How it works
-
-Parachute is one small process that sits between your agent, a Chrome tab and a model. It asks the model for a whole plan, and the tab runs each step of the plan as soon as that step arrives.
 
 ```mermaid
 flowchart TB
@@ -86,12 +199,12 @@ flowchart TB
     READ["Page read<br/>visible text in order, with links, buttons and fields numbered"]
     INPUT["Real input<br/>mouse and key events that wait for page loads"]
   end
-  RESULT["Result<br/>done, answer, final URL, seconds, cost"]
-  DISK[("Capture folder<br/>day / run.jsonl and .jpg frames")]
+  RESULT["Result<br/>status, answer, final URL, pages, seconds, cost"]
+  DISK[("Capture folder<br/>day / run.jsonl, .jpg frames, page text")]
 
   AGENT -->|"goal, start URL, mode"| LOOP
   LOOP <-->|"page text and numbered elements in about 10 ms"| READ
-  LOOP -->|"task, steps so far, page text, and a screenshot only when needed"| MODEL
+  LOOP -->|"task, notes, steps so far, page text, and a screenshot only when needed"| MODEL
   MODEL -->|"a JSON list of actions, streamed"| PARSE
   PARSE -->|"click 'Italy', click 'Leonardo da Vinci', each as it arrives"| INPUT
   INPUT -.->|"if a step fails, read the new page"| LOOP
@@ -99,122 +212,36 @@ flowchart TB
   LOOP -->|"--json"| RESULT
 ```
 
-This chart shows where the seconds went on the evals' fixed Wikipedia route, Pizza to Mona Lisa, with the same model. The top row is Hermes Agent's browser tools and the bottom row is Parachute fast. Both are measured runs.
+Most of the time in a browser agent goes to model calls, so Parachute makes as few as it can. It reads the page as text in about 10 ms instead of sending a screenshot, asks for the whole plan at once, and starts each action the moment that action's JSON closes in the streamed reply, while the model is still writing the rest. Outside basic mode it waits on browser events rather than fixed sleeps, and `find` lets the model look for text anywhere on a long page without another read. [docs/how-it-works.md](docs/how-it-works.md) shows where the seconds go in one run.
 
-```mermaid
-gantt
-  dateFormat x
-  axisFormat %-S s
-  section Hermes 33.7 s
-    Start-up                                :0, 1206
-    Model turn 1 of 11                      :1206, 3589
-    Turns 2 to 10, one tool call each       :3589, 29118
-    Model writes the answer                 :29118, 33633
-  section Parachute 4.7 s
-    Open tab and read page                  :0, 721
-    Wait for the model's first words        :721, 2319
-    First action streams in                 :2319, 2876
-    Open Italy                              :2876, 3652
-    Open Leonardo da Vinci                  :3652, 4380
-    Open Mona Lisa and finish               :4380, 4683
-```
+## Results
 
-| Part | What it does | Code |
+All on 16 December 2026 with GPT-6.1 Terra through the Codex sign-in. Success is checked from the end state (the answer, the final URL or the page), never from what the model says about itself. [BENCHMARKS.md](BENCHMARKS.md) has every table and how to rerun it.
+
+Short tasks: the modes table above.
+
+Long tasks: fifteen read-only tasks across GOV.UK forms, paginated lists, a shop, chains of three to seven Wikipedia articles, the Python docs, MDN and GitHub. Eight were used to tune Parachute and seven were held aside until the end. Times are sums of medians.
+
+| | Hermes browser tools | Parachute fast |
 |---|---|---|
-| Page read | Turns the tab into text a model can act on, in about 10 ms. It keeps what a person sees in reading order, numbers every link, button and field as `[N]`, and adds a link's tooltip when the tooltip names a different page. | [`observe.js`](src/parachute/observe.js) |
-| Plan | Asks the model for every action it is sure of, as one JSON object. The model names targets by their text, so one plan keeps working after a page load. | [`actions.py`](src/parachute/actions.py) |
-| Stream | Runs each action as soon as its JSON object closes, while the rest of the reply is still arriving. | [`agent.py`](src/parachute/agent.py) |
-| Input | Sends real mouse and key events over CDP. Screenshots wait until a click has finished, input waits for a page that is still loading, and Parachute retries a link click that leads nowhere on the element itself. | [`browser.py`](src/parachute/browser.py) |
-| Record | Saves each read, frame, action and decision with its timestamp, so you can check or replay a run. | [`capture.py`](src/parachute/capture.py), [`replay.py`](src/parachute/replay.py) |
+| Tuned, 8 tasks | 8/8, 215.5 s, $0.0160 a run | 16/16 (two runs each), 101.4 s, $0.0092 a run |
+| Held aside, 7 tasks | 7/7, 184.0 s, $0.0157 a run | 7/7, 77.4 s, $0.0083 a run |
 
-## How Parachute compares
+The Wikispeedruns round in the demo: ten fast-mode runs all reached Mahjong, in 18.5 to 30.6 s (median 26.8 s), depending mostly on the route the model chose.
 
-Parachute is inspired by [OpenAI Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) and [Freefall](https://github.com/walidboulanouar/freefall), and shares no code with either.
+Skydive's speed has not been measured, so these results make no speed comparison with it. On cost, OpenAI's [rate card](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business) meters Skydive at 50 credits a minute at Default and 500 at Fastest. OpenAI prints no dollar value for a credit; about $0.04 is derived from Terra's credit rates ([ChatGPT pricing](https://learn.chatgpt.com/docs/pricing)), which equal its [API prices](https://developers.openai.com/api/docs/pricing) at exactly $0.04 a credit. That puts Skydive at about $120 an hour at Default and $1,200 an hour at Fastest, against $2.46 an hour for Parachute fast on the short tasks, with both priced from API rates.
 
-| | Parachute | OpenAI Skydive | Screenshot computer use | Hermes Agent browser tools |
-|---|---|---|---|---|
-| Where it runs | A background tab in any Chrome or Chromium you point it at | The ChatGPT desktop app on macOS, controlling the whole screen | Any screen or browser | The agent's Chrome |
-| Models | Any model behind the Codex endpoint, the OpenAI API, OpenRouter or a Chat Completions server | GPT-6.1 Terra | Vision models | Any model Hermes supports |
-| What the model sees | Page text with numbered elements, and a screenshot only when needed | Continuous screen video and microphone audio | A screenshot each turn | Whatever each tool call returns |
-| Model calls per task | Usually one, because the plan carries across page loads | One live session | One per action | One per tool call |
-| How you start it | A CLI command that returns JSON | Typing or speaking in the app | Depends on the harness | A chat turn |
-| Pizza → Mona Lisa here | 4.8 s median (fast) | Not measured | 82.0 s median (Parachute basic) | 33.7 s, one run |
-| Cost basis | Tokens, or a ChatGPT plan's Codex allowance | A ChatGPT Pro or Business Premium plan's allowance | Tokens | Tokens |
+## Limits
 
-Skydive works in any Mac app, listens to your voice and watches the screen continuously, and Parachute does none of those. Parachute is Chrome only, has no voice, and is built for tasks that run unattended from a script or another agent.
+- No pause before an irreversible step. The read-only default refuses risky clicks by their label only.
+- Bot checks and sign-in walls end a run with status `failed`; Parachute does not get around them.
+- Clicking by link text can pick the wrong link when two links share words: one long-task run took 66 s because of it.
+- Chrome and Chromium only, over the DevTools protocol.
+- Only the Codex sign-in has been run live; the other APIs are tested offline.
 
-## Modes
+## More
 
-Each mode trades cost for speed. Every setting is in [`modes.json`](src/parachute/modes.json), and `--set key=value` overrides any of them for one run.
-
-| Mode | What the model reads | Actions per model call | Reasoning | Waits |
-|---|---|---|---|---|
-| `basic` | a screenshot every turn, and it clicks by pixel | one | medium | a fixed 1 s |
-| `standard` | 12,000 characters of page text, and a screenshot on request | every action on the current page | low | browser events |
-| `fast` | 3,000 characters of page text around the visible part | a whole plan, run as it streams | none | browser events |
-| `unlimited` | the whole page text, with priority processing | a whole plan, run as it streams | none | browser events |
-
-## Models and decision APIs
-
-| Decision API | `--api` | Credential | Tested |
-|---|---|---|---|
-| ChatGPT sign-in through the Codex endpoint (Responses) | `codex` | Codex `auth.json`, read only | live, all evals |
-| OpenAI API (Responses) | `openai` | `OPENAI_API_KEY` | request format, unit tests |
-| OpenRouter (Chat Completions) | `openrouter` | `OPENROUTER_API_KEY` | request format, unit tests |
-| Any Chat Completions server, such as vLLM, Ollama or Gemini's OpenAI endpoint | `chat --base-url URL` | `PARACHUTE_API_KEY` | request format, unit tests |
-
-Choose the model with `--model`. The prices behind the cost figures are in [`prices.json`](src/parachute/prices.json). Parachute drives Chrome or Chromium over CDP and no other browser.
-
-## Evals
-
-```bash
-parachute eval                    # every task in every mode; --only, --modes and --repeat narrow or widen it
-parachute report evals/results/*.jsonl --baseline evals/baseline-hermes.json
-```
-
-The evals check success from the end state, meaning the answer, the final URL or the page, and never from what the model says about itself. [`evals/tasks.json`](evals/tasks.json) holds the tasks: a fixed Wikipedia route (Pizza to Mona Lisa), a Wikispeedruns round, a form, a shop lookup and a site search.
-
-## Replays and captures
-
-Parachute saves every page read, frame, action and decision under `--save-dir`, which defaults to `~/.parachute/captures`. Pass `--save-dir none` to keep nothing. Each run gets one `.jsonl` file with nanosecond timestamps, plus `.jpg` frames, in `<dir>/<YYYY-MM-DD>/`. `parachute replay RUN.jsonl --out run.gif` renders a run at 1x speed with a drawn cursor, like the demo above.
-
-## Questions
-
-### What is Parachute?
-
-An open-source command-line tool that does browser tasks in Chrome with an AI model and returns the result as JSON. It is MIT licensed.
-
-### Is it an open-source alternative to OpenAI Skydive?
-
-For browser tasks, yes. It is a separate project with a different design. Skydive controls a whole Mac by voice and screen video, and Parachute drives Chrome from a command and reads page text.
-
-### How fast is it?
-
-In fast mode it finished a fixed Wikipedia route (Pizza to Mona Lisa) in a median 4.8 s, four everyday tasks in 15.0 s in total, and a real Wikispeedruns round in 28.5 s. That is 8.2× faster than screenshot-per-step computer use on the same model.
-
-### What does a task cost?
-
-About $0.0012 per task in fast mode at OpenAI API prices for GPT-6.1 Terra. On a ChatGPT sign-in it uses the Codex allowance instead of money.
-
-### Can Claude Code or Codex use it?
-
-Yes. Either one can run `parachute run "<goal>" --start <url> --json` and read the result.
-
-### Does it record my screen?
-
-No. It saves only the frames and page text of its own tab, in a local folder, and `--save-dir none` turns that off.
-
-## What leaves your computer
-
-The page text, and a screenshot when one is used, go to the decision API you chose. Parachute sends nothing anywhere else and has no telemetry. It does not yet pause before paying, sending or deleting, so give it a Chrome profile that is signed in only where you want it to act. [SECURITY.md](SECURITY.md) has the details.
-
-## Roadmap
-
-- A confirmation step before irreversible actions.
-- An MCP server alongside the CLI.
-- Live evals on OpenRouter and local models.
-- Continuous frame capture for pages that change without navigating, such as video and canvas apps.
-
-## Contributing and licence
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md). Parachute is released under the MIT licence.
+- [docs/usage.md](docs/usage.md): the same material at more length, with batch tasks and captures.
+- [docs/how-it-works.md](docs/how-it-works.md): the loop, and where the seconds go.
+- [BENCHMARKS.md](BENCHMARKS.md): every eval, the run counts, and how to rerun them.
+- [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md). MIT licence.

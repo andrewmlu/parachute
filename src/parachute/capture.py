@@ -37,6 +37,7 @@ class Recorder:
         self.path = self.dir / f"{day.strftime('%H%M%S')}_{_safe(task)}.jsonl"
         self.run, self.task, self.seq = run, task, 0
         self.seen: dict[str, str] = {}
+        self.seen_text: dict[str, str] = {}
         self.bytes_written = 0
         self._f = self.path.open("a")
 
@@ -53,17 +54,23 @@ class Recorder:
 
     def frame(self, jpeg: bytes | None, *, tab: str, url: str, title: str, trigger: str, step: int,
               text: str | None = None, read_text: str | None = None, ts_ns: int | None = None,
-              shot_error: str | None = None, **extra) -> dict:
+              shot_error: str | None = None, text_file: bool = False, **extra) -> dict:
+        """Save one frame (once per distinct image) and its page read. With text_file, the page text is also
+        written to a .txt file beside it, for a caller that wants the page without reading the log."""
         ts = ts_ns or self.clock()
         image = same = None
+        stamp = datetime.datetime.fromtimestamp(ts / 1e9)
+        name = f"{stamp.strftime('%H%M%S')}.{stamp.microsecond // 1000:03d}_{_safe(urlparse(url).hostname or 'page', 30)}_{tab[:8]}"
+        base, n = name, 1
+        while (self.dir / f"{name}.jpg").exists() or (self.dir / f"{name}.txt").exists():   # two in one millisecond
+            n += 1
+            name = f"{base}-{n}"
         if jpeg:
             digest = hashlib.sha1(jpeg).hexdigest()
             if digest in self.seen:
                 same = self.seen[digest]
             else:
-                stamp = datetime.datetime.fromtimestamp(ts / 1e9)
-                host = _safe(urlparse(url).hostname or "page", 30)
-                image = f"{stamp.strftime('%H%M%S')}.{stamp.microsecond // 1000:03d}_{host}_{tab[:8]}.jpg"
+                image = name + ".jpg"
                 (self.dir / image).write_bytes(jpeg)
                 self.bytes_written += len(jpeg)
                 self.seen[digest] = image
@@ -74,6 +81,13 @@ class Recorder:
                "text_hash": hashlib.sha1(text.encode()).hexdigest()[:16] if text is not None else None,
                "read_text_chars": len(read_text) if read_text is not None else None, "read_text": read_text,
                "read_ts_ns": ts, "read_iso": _iso(ts), **extra}
+        if text_file and text is not None:      # once per distinct page, like the images
+            body = f"{title}\n{url}\n\n{text}"
+            key = hashlib.sha1(body.encode()).hexdigest()
+            if key not in self.seen_text:
+                self.seen_text[key] = name + ".txt"
+                (self.dir / self.seen_text[key]).write_text(body)
+            row["text_file"] = self.seen_text[key]
         return self._write(row)
 
     def event(self, trigger: str, **fields) -> dict:

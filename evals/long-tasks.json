@@ -1,0 +1,129 @@
+{
+  "about": "Longer, multi-page tasks, all read only. These are the tasks tuned on; long-tasks-held.json holds tasks kept aside to test that gains carry over. Checks work as in tasks.json. read_only refuses clicks on controls that buy, send, post, delete or sign in. A run that meets a robot check or sign-in wall should answer 'blocked'. amazon-compare has no fixed right answer: its check only confirms an answer with a price, and each run is judged by hand from its capture.",
+  "tasks": [
+    {
+      "id": "uk-visa",
+      "start": "https://www.gov.uk/check-uk-visa",
+      "goal": "Use this checker to find out what a citizen of the United States of America, who is not also a British or Irish citizen, needs in order to visit the UK as a tourist. Answer with what they must apply for.",
+      "hints": "It is a form spread over several pages: start it, answer one question per page and press Continue. If a robot check or sign-in wall appears, stop and answer 'blocked'.",
+      "check": {
+        "url_matches": "check-uk-visa/y/usa/no/tourism",
+        "page_contains": [
+          "electronic travel authorisation"
+        ]
+      }
+    },
+    {
+      "id": "quotes-pages",
+      "start": "https://quotes.toscrape.com/",
+      "goal": "Open the 'life' tag and go through every page of it. Answer with how many quotes the tag has in total and which authors have more than one quote under it.",
+      "hints": "The tag's quotes run over more than one page; use Next until there is none.",
+      "check": {
+        "answer_contains": [
+          "13",
+          "Einstein",
+          "Twain"
+        ]
+      }
+    },
+    {
+      "id": "books-dead-end",
+      "start": "https://books.toscrape.com/",
+      "goal": "In the Science category, find the book rated two stars that costs under £20. Answer with its title and price.",
+      "hints": "Ratings are drawn as stars, not written, so you may need to look at the page or open books and come back.",
+      "check": {
+        "answer_contains": [
+          "Peak",
+          "16.28"
+        ]
+      }
+    },
+    {
+      "id": "python-docs",
+      "start": "https://docs.python.org/3/",
+      "goal": "Using the Python documentation, find the Python version that added asyncio.TaskGroup, the version that added the match statement, and the number of the PEP that specifies the match statement. Answer with all three.",
+      "check": {
+        "answer_contains": [
+          "3.11",
+          "3.10",
+          "634"
+        ]
+      }
+    },
+    {
+      "id": "github-repo",
+      "start": "https://github.com/psf/requests",
+      "goal": "Investigate this repository and answer with three things: its licence, the path of the file that defines the Session class, and the version number of its latest release.",
+      "hints": "If a robot check or sign-in wall appears, stop and answer 'blocked'.",
+      "check": {
+        "answer_contains": [
+          "Apache",
+          "sessions.py",
+          "2.34.2"
+        ]
+      }
+    },
+    {
+      "id": "presidents",
+      "start": "https://en.wikipedia.org/wiki/List_of_presidents_of_the_United_States",
+      "goal": "Open the articles of the first seven presidents one by one from this list and find each one's birthplace. Answer with how many of the seven were born in Virginia, and name them.",
+      "hints": "Each article's infobox gives the birthplace; go back to the list for the next president.",
+      "check": {
+        "answer_contains": [
+          "Washington",
+          "Jefferson",
+          "Madison",
+          "Monroe"
+        ],
+        "no_goto": true
+      }
+    },
+    {
+      "id": "books-mystery-count",
+      "start": "https://books.toscrape.com/",
+      "goal": "How many books in the Mystery category cost less than £20? Go through every page of the category and answer with the count.",
+      "check": {
+        "answer_contains": [
+          "10"
+        ]
+      }
+    },
+    {
+      "id": "mdn-teapot",
+      "start": "https://developer.mozilla.org/en-US/",
+      "goal": "On MDN, find the HTTP status code called \"I'm a teapot\". Answer with its number, the RFC that first defined it and the RFC that later reserved it.",
+      "check": {
+        "answer_contains": [
+          "418",
+          "2324",
+          "9110"
+        ]
+      }
+    },
+    {
+      "id": "amazon-book",
+      "start": "https://www.amazon.com/",
+      "goal": "Search Amazon for the book 'Project Hail Mary' by Andy Weir, open its hardcover edition, and answer with the ISBN-10 from the product details.",
+      "hints": "Product details are lower on the product page. If a robot check or sign-in wall appears, stop and answer 'blocked'.",
+      "read_only": true,
+      "check": {
+        "answer_contains": [
+          "0593135202"
+        ]
+      }
+    },
+    {
+      "id": "amazon-compare",
+      "start": "https://www.amazon.com/",
+      "goal": "Find a stainless steel French press of about 34 oz that costs under $40 and is rated 4.5 stars or more. Compare three such candidates and answer with the best one: its name, price, star rating and number of ratings, and one complaint that comes up in its reviews.",
+      "hints": "Use the search results' filters and the product pages. If a robot check or sign-in wall appears, stop and answer 'blocked'.",
+      "read_only": true,
+      "check": {
+        "answer_contains": [
+          "$"
+        ],
+        "url_matches": "amazon\\.com"
+      }
+    }
+  ]
+}

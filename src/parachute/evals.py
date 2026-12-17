@@ -17,6 +17,16 @@ from .agent import Result, Task, run
 RUN_ARGS = {"mode", "api", "model", "base_url", "auth_file", "cdp_url", "save_dir", "max_steps", "width", "height"}
 
 
+
+def no_machine_paths(row: dict) -> dict:
+    """Name saved files by <day>/<file> in a result row, so rows can be committed without this machine's paths."""
+    short = lambda p: "/".join(Path(p).parts[-2:]) if p else p  # noqa: E731
+    for k in ("log", "image", "page_text"):
+        row[k] = short(row.get(k))
+    for k in ("pages", "key_pages"):
+        row[k] = [{**p, "image": short(p.get("image")), "text": short(p.get("text"))} for p in row.get(k) or []]
+    return row
+
 def check(spec: dict, result: Result) -> tuple[bool, list[str]]:
     """Apply a task's check to a run's end state. Returns (passed, reasons it failed)."""
     failures = []
@@ -75,15 +85,14 @@ def run_evals(args, common) -> int:
         for t in tasks:
             for mode in modes:
                 task = Task(goal=t["goal"], start=t.get("start"), hints=t.get("hints", ""), id=t["id"],
-                            no_goto=t.get("check", {}).get("no_goto", False))
+                            no_goto=t.get("check", {}).get("no_goto", False), read_only=t.get("read_only", True))
                 result = asyncio.run(run(task, **{**settings, "mode": mode}))
                 passed, why = check(t.get("check", {}), result)
                 row = {**asdict(result), "passed": passed, "why": why, "at": datetime.datetime.now().isoformat(),
                        "overrides": {k: v for k, v in settings.items() if k not in RUN_ARGS and v is not None},
                        "api": settings["api"], "label": args.label}
                 row.pop("final_text")
-                if row.get("log"):                 # the capture log by its <day>/<file> name, no machine paths
-                    row["log"] = "/".join(Path(row["log"]).parts[-2:])
+                no_machine_paths(row)
                 with out.open("a") as f:
                     f.write(json.dumps(row) + "\n")
                 rows.append(row)
@@ -97,20 +106,23 @@ def run_evals(args, common) -> int:
     return 0 if all(r["passed"] for r in rows) else 1
 
 
-# Skydive has no per-token price: it draws on a ChatGPT plan's allowance. Per hour of agent time that comes to about
-# $4.62 at Default speed and $42.74 at Fastest (plan price / weekly hours OpenAI publishes; checked 2026-12-16).
-SKYDIVE_PER_HOUR = {"Default": 4.62, "Fastest": 42.74}
+# Skydive, at API-equivalent prices: OpenAI's rate card meters it at 50 credits a minute at Default and 500 at Fastest.
+# A credit is about $0.04, derived (OpenAI prints no dollar price per credit): GPT-6.1 Terra's credit rates (25 / 1.25 /
+# 125 per million tokens) are its API prices ($1.00 / $0.05 / $5.00) at exactly $0.04 a credit. Checked 2026-12-16.
+CREDIT_USD = 0.04
+SKYDIVE_PER_HOUR = {"Default": 50 * 60 * CREDIT_USD, "Fastest": 500 * 60 * CREDIT_USD}    # $120 and $1,200
 
 
 def report(rows: list[dict], baseline: dict | None = None) -> str:
     """Markdown: per mode, the total of each task's median time, success, cost per run and per hour of running,
-    the speedup over a baseline and the cost ratio to Skydive; then the per-task table."""
+    the speedup over a baseline and how many times more Skydive costs per hour (both at API-equivalent prices);
+    then the per-task table."""
     from .agent import MODES
     modes = sorted(dict.fromkeys(r["mode"] for r in rows), key=lambda m: list(MODES).index(m) if m in MODES else 99)
     tasks = sorted({r["task"] for r in rows})
     med = lambda rs, k: statistics.median(r[k] for r in rs)  # noqa: E731
     lines = ["| mode | runs | success | sum of median s | speedup | vs basic | mean $ / run | $ / hour running | "
-             "vs Skydive Default | vs Skydive Fastest |", "|---|---|---|---|---|---|---|---|---|---|"]
+             "Skydive Default costs | Skydive Fastest costs |", "|---|---|---|---|---|---|---|---|---|---|"]
     totals = {m: sum(med([r for r in rows if r["mode"] == m and r["task"] == t], "wall_s") for t in tasks
                      if any(r["mode"] == m and r["task"] == t for r in rows)) for m in modes}
     if baseline:
@@ -125,7 +137,7 @@ def report(rows: list[dict], baseline: dict | None = None) -> str:
             b_ok += f" (+{checked.count(None)} unchecked)"
         lines.append(f"| Hermes browser tools (baseline) | {len(b_cost)} | {b_ok} "
                      f"| {b_sum:.1f} | 1.0× | {b_vs_basic} | {sum(b_cost) / len(b_cost):.4f} | {b_hour:.2f} | "
-                     f"{SKYDIVE_PER_HOUR['Default'] / b_hour:.1f}× cheaper | {SKYDIVE_PER_HOUR['Fastest'] / b_hour:.0f}× cheaper |")
+                     f"about {SKYDIVE_PER_HOUR['Default'] / b_hour:.0f}× more | about {SKYDIVE_PER_HOUR['Fastest'] / b_hour:,.0f}× more |")
     for m in modes:
         rs = [r for r in rows if r["mode"] == m]
         total = totals[m]
@@ -134,8 +146,8 @@ def report(rows: list[dict], baseline: dict | None = None) -> str:
         per_hour = sum(costs) / sum(r["wall_s"] for r in rs) * 3600
         speed = f"{b_sum / total:.1f}×" if baseline else ""
         lines.append(f"| {m} | {len(rs)} | {sum(r['passed'] for r in rs)}/{len(rs)} | {total:.1f} | {speed} | {vs_basic} | "
-                     f"{sum(costs) / len(costs):.4f} | {per_hour:.2f} | {SKYDIVE_PER_HOUR['Default'] / per_hour:.1f}× cheaper | "
-                     f"{SKYDIVE_PER_HOUR['Fastest'] / per_hour:.0f}× cheaper |")
+                     f"{sum(costs) / len(costs):.4f} | {per_hour:.2f} | about {SKYDIVE_PER_HOUR['Default'] / per_hour:.0f}× more | "
+                     f"about {SKYDIVE_PER_HOUR['Fastest'] / per_hour:,.0f}× more |")
     lines += ["", "| task | mode | runs | success | median s | min–max s | median steps | mean $ |", "|---|---|---|---|---|---|---|---|"]
     for t in tasks:
         if baseline and t in baseline:

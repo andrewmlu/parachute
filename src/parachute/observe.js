@@ -29,7 +29,9 @@
       const t = (el.type || 'text').toLowerCase();
       if (t === 'checkbox' || t === 'radio') return ` ${t}${el.checked ? ' checked' : ''} "${fieldLabel(el)}"`;
       if (t === 'submit' || t === 'button') return ` button "${clip(el.value || fieldLabel(el), 60)}"`;
-      return ` input ${t} "${fieldLabel(el)}"${el.value ? ` value="${clip(el.value, 80)}"` : ''}`;
+      // A password's value never leaves the page: the model, the notes and the saved page reads only learn it is filled.
+      const value = !el.value ? '' : t === 'password' ? ' value="(filled)"' : ` value="${clip(el.value, 80)}"`;
+      return ` input ${t} "${fieldLabel(el)}"${value}`;
     }
     if (tag === 'TEXTAREA') return ` textarea "${fieldLabel(el)}"${el.value ? ` value="${clip(el.value, 80)}"` : ''}`;
     if (tag === 'SELECT') {
@@ -43,18 +45,29 @@
     return '';
   };
   const leaf = (el) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
+  // What an element shows only as a drawing (an icon, stars): its label or rating class, for elements with no text
+  // of their own. Image alt text is left out: in listings it repeats the title link beside the image.
+  const drawn = (el) => {
+    if (el.textContent.trim()) return '';
+    const cls = typeof el.className === 'string' ? el.className : '';
+    const said = el.getAttribute('aria-label') || (el.matches(INTERACTIVE) && el.getAttribute('title')) ||
+      (/rating|stars?\b/i.test(cls) ? cls : '');
+    return said ? clip(said.replace(/\s+/g, ' ').trim(), 80) : '';
+  };
   const walk = (node) => {
     if (node.nodeType === 3) {
-      const t = node.textContent.replace(/\s+/g, ' ');
-      if (t.trim()) emit(t);
+      // A text node of only whitespace still separates words ("First<span>&nbsp;</span>appeared").
+      emit(node.textContent.replace(/\s+/g, ' '));
       return;
     }
     if (node.nodeType !== 1 || SKIP.has(node.tagName)) return;
     const el = node;
-    if (el.checkVisibility && !el.checkVisibility()) return;
+    // display: contents has no box of its own, so checkVisibility() is false, yet its children show.
+    if (el.checkVisibility && !el.checkVisibility() && getComputedStyle(el).display !== 'contents') return;
     const block = BLOCK.has(el.tagName);
     if (block) emit('\n');
     if (/^H[1-6]$/.test(el.tagName)) emit('#'.repeat(+el.tagName[1]) + ' ');
+    if (el.tagName === 'TD' || el.tagName === 'TH') emit(' ');   // table cells stay apart
     if (el.matches(INTERACTIVE)) {
       const r = el.getBoundingClientRect();
       if (r.width >= 1 && r.height >= 1) {
@@ -63,17 +76,22 @@
         meta.push({ i, tag: el.tagName.toLowerCase(), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
           w: Math.round(r.width), h: Math.round(r.height),
           inView: r.bottom > 0 && r.top < H && r.right > 0 && r.left < W, at: len });
-        emit(`[${i}${describe(el)}]`);
-        if (leaf(el)) return;
+        const d = leaf(el) ? '' : drawn(el);
+        emit(`[${i}${describe(el)}${d ? ` "${d}"` : ''}]`);
+        if (leaf(el) || d) return;
       }
+    } else {
+      const d = drawn(el);
+      if (d) { emit(`(${d})`); return; }
     }
     if (el.shadowRoot) for (const c of el.shadowRoot.childNodes) walk(c);
     for (const c of el.childNodes) walk(c);
     if (block) emit('\n');
   };
-  walk(document.body || document.documentElement);
+  const root = document.body || document.documentElement;   // null while a page swaps its document out
+  if (root) walk(root);
   window.__pc = els;
   const text = out.join('');
   return { url: location.href, title: document.title, text, elements: meta,
-    scroll: { y: Math.round(scrollY), height: Math.round(document.documentElement.scrollHeight), viewport: H } };
+    scroll: { y: Math.round(scrollY), height: Math.round(document.documentElement?.scrollHeight || 0), viewport: H } };
 }

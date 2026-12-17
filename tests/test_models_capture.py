@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import time
@@ -81,3 +82,63 @@ def test_recorder_layout_and_duplicate_frames(tmp_path):
     rows = load(rec.path)
     assert [r["seq"] for r in rows] == [1, 2, 3] and rows[0]["text_chars"] == 5 and rows[2]["x"] == 3
     assert all(r["tool"] == "parachute" and r["v"] == 1 for r in rows)
+
+
+def test_a_request_that_times_out_before_any_text_is_tried_once_more():
+    import httpx
+
+    from parachute.models import Decider, Reply
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("stuck", request=request)
+        body = 'data: {"choices": [{"delta": {"content": "{\\"actions\\": []}"}}]}\n\ndata: [DONE]\n\n'
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    d = Decider(api="chat", base_url="http://model.test", model="m")
+    d.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    reply = Reply()
+
+    async def go():
+        return "".join([x async for x in d.stream("i", ["p"], reply)])
+    assert asyncio.run(go()) == '{"actions": []}' and len(calls) == 2
+
+
+def test_a_second_failure_is_reported():
+    import httpx
+
+    from parachute.models import Decider, Reply
+    d = Decider(api="chat", base_url="http://model.test", model="m")
+    d.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503, text="busy")))
+
+    async def go():
+        return [x async for x in d.stream("i", ["p"], Reply())]
+    try:
+        asyncio.run(go())
+        raise AssertionError("expected an error")
+    except RuntimeError as e:
+        assert "503" in str(e)
+
+
+def test_codex_usage_limit_says_when_it_resets_and_is_not_retried():
+    import httpx
+
+    from parachute.models import Decider, Reply, UsageLimit
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(429, json={"error": {"type": "usage_limit_reached", "message": "The usage limit has "
+                                                   "been reached", "resets_in_seconds": 1500}})
+    d = Decider(api="chat", base_url="http://model.test", model="m")
+    d.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    async def go():
+        return [x async for x in d.stream("i", ["p"], Reply())]
+    try:
+        asyncio.run(go())
+        raise AssertionError("expected UsageLimit")
+    except UsageLimit as e:
+        assert "usage limit" in str(e) and "25 min" in str(e) and len(calls) == 1

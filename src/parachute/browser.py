@@ -40,13 +40,13 @@ FIND_JS = """(q, kinds) => {
 POINT_JS = """(i) => {
   const el = (window.__pc || [])[i]; if (!el || !el.isConnected) return null;
   const link = el.closest('a[target], form[target]'); if (link) link.removeAttribute('target');  // stay in this tab
-  let r = el.getBoundingClientRect();
+  let r = el.getBoundingClientRect(), moved = false;
   if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) {
-    el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'}); r = el.getBoundingClientRect(); }
+    el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'}); r = el.getBoundingClientRect(); moved = true; }
   const x = r.x + r.width / 2, y = r.y + r.height / 2, top = document.elementFromPoint(x, y);
   const a = el.closest('a[href]');
   const goes = !!a && a.href.split('#')[0] !== location.href.split('#')[0] && !a.href.startsWith('javascript:');
-  return {x, y, hit: !!top && (el === top || el.contains(top) || top.contains(el)), goes,
+  return {x, y, w: r.width, h: r.height, moved, hit: !!top && (el === top || el.contains(top) || top.contains(el)), goes,
           tag: el.tagName, type: (el.type || '').toLowerCase(), editable: el.isContentEditable,
           label: String(el.innerText || el.value || el.getAttribute('aria-label') || el.placeholder || '').trim().slice(0, 60)};
 }"""
@@ -96,7 +96,9 @@ class Tab:
         self.loaded = asyncio.Event()        # set by DOMContentLoaded, cleared when a navigation starts
         self.loaded.set()
         self._main_frame: str | None = None
-        self._off = [cdp.on("Page.frameStartedNavigating", self._on_nav_start),
+        self.dialogs: list[str] = []         # dialogs answered since the last read, shown at the top of the next one
+        self._off = [cdp.on("Page.javascriptDialogOpening", self._on_dialog),
+                     cdp.on("Page.frameStartedNavigating", self._on_nav_start),
                      cdp.on("Page.frameRequestedNavigation", self._on_nav_start),
                      cdp.on("Page.frameStartedLoading", self._on_nav_start),
                      cdp.on("Page.domContentEventFired", self._on_loaded),
@@ -107,8 +109,13 @@ class Tab:
     @classmethod
     async def open(cls, cdp: CDP, width: int = 1280, height: int = 800) -> Tab:
         target = await cdp.send("Target.createTarget", {"url": "about:blank", "background": True})
-        session = (await cdp.send("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}))["sessionId"]
-        tab = cls(cdp, target["targetId"], session, width, height)
+        return await cls.attach(cdp, target["targetId"], width, height)
+
+    @classmethod
+    async def attach(cls, cdp: CDP, target_id: str, width: int = 1280, height: int = 800) -> Tab:
+        """Drive a tab that is already open, such as one a hand-off left on the page where it stopped."""
+        session = (await cdp.send("Target.attachToTarget", {"targetId": target_id, "flatten": True}))["sessionId"]
+        tab = cls(cdp, target_id, session, width, height)
         await tab.send("Page.enable")
         tree = await tab.send("Page.getFrameTree")
         tab._main_frame = tree["frameTree"]["frame"]["id"]
@@ -128,6 +135,16 @@ class Tab:
             self.nav_count += 1
             self.loaded.clear()
 
+    def _on_dialog(self, params, sid):
+        """An open alert or confirm blocks every script call to the page. Close it at once: confirm and prompt are
+        cancelled, so a dialog never approves anything; an alert or a leave-page check is let through."""
+        if sid != self.session:
+            return
+        accept = params.get("type") in ("alert", "beforeunload")
+        self.dialogs.append(f'{params.get("type")} "{params.get("message", "")[:200]}" '
+                            f'({"closed" if accept else "cancelled"})')
+        asyncio.get_running_loop().create_task(self.send("Page.handleJavaScriptDialog", {"accept": accept}))
+
     def _on_loaded(self, params, sid):
         if sid == self.session:
             self.loaded.set()
@@ -136,9 +153,13 @@ class Tab:
         if params.get("frameId") == self._main_frame:
             self._on_loaded(params, sid)
 
-    async def close(self):
+    def detach(self):
+        """Stop listening to the tab's events, leaving it open."""
         for off in self._off:
             off()
+
+    async def close(self):
+        self.detach()
         with contextlib.suppress(CDPError):
             await self.cdp.send("Target.closeTarget", {"targetId": self.target_id})
 
@@ -156,13 +177,21 @@ class Tab:
         t0 = time.perf_counter()
         r = await self.evaluate(f"({OBSERVE_JS})()")
         self.fresh = True
-        return Observation(url=r["url"], title=r["title"], text=r["text"], elements=r["elements"], scroll=r["scroll"],
+        shown, self.dialogs = "".join(f"[page dialog: {d}]\n" for d in self.dialogs), []
+        return Observation(url=r["url"], title=r["title"], text=shown + r["text"], elements=r["elements"], scroll=r["scroll"],
                            ts_ns=time.time_ns(), read_ms=round((time.perf_counter() - t0) * 1000, 1))
 
-    async def screenshot(self, quality: int = 60, scale: float = 1.0) -> bytes:
+    async def screenshot(self, quality: int = 60, scale: float = 1.0, full_page: bool = False) -> bytes:
+        """The viewport as JPEG, or with full_page the whole page down to its end (at most 12,000 px tall), sharper,
+        so a total or a confirmation at the bottom is in the picture."""
         params: dict = {"format": "jpeg", "quality": quality}
         if scale != 1.0:
             params["clip"] = {"x": 0, "y": 0, "width": self.width, "height": self.height, "scale": scale}
+        if full_page:
+            size = (await self.send("Page.getLayoutMetrics"))["cssContentSize"]
+            params.update(quality=85, captureBeyondViewport=True,
+                          clip={"x": 0, "y": 0, "width": self.width, "scale": 1,
+                                "height": min(max(size["height"], self.height), 12000)})
         # A background tab mid-navigation has no frame to give, so capture once the new page has loaded.
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self.loaded.wait(), 5)
@@ -181,8 +210,11 @@ class Tab:
             self.navigating = False
         remaining = int((deadline - time.perf_counter()) * 1000)
         if remaining > 0:
-            try:
-                await self.evaluate(QUIET_JS, quiet_ms, min(remaining, 1500), await_promise=True, timeout=5)
+            wait = min(remaining, 1500)
+            try:   # some pages never run their timers (a raw text file, say); the wait gives up at its own limit
+                await self.evaluate(QUIET_JS, quiet_ms, wait, await_promise=True, timeout=wait / 1000 + 0.5)
+            except TimeoutError:
+                pass
             except CDPError:                               # navigated during the wait: the new page's load counts
                 if self.navigating:
                     await self.settle(quiet_ms, max(200, remaining), 0)
@@ -219,6 +251,17 @@ class Tab:
         if not p:
             raise ActionError(f"element {i} is gone; read the page again")
         return p
+
+    async def history_index(self) -> int:
+        """Where the tab is in its back/forward list."""
+        return (await self.send("Page.getNavigationHistory"))["currentIndex"]
+
+    async def label_at(self, x: float, y: float) -> str:
+        """The text of the control under a point, for checking a click by pixel before it is sent."""
+        return await self.evaluate("""(x, y) => { const el = document.elementFromPoint(x, y);
+          const c = el && (el.closest('a, button, input, select, [role=button], [role=link], [onclick]') || el);
+          return c ? String(c.innerText || c.value || c.getAttribute('aria-label') || c.title || '').trim().slice(0, 60) : ''; }""",
+                                   x, y) or ""
 
     async def mouse_click(self, x: float, y: float):
         self.fresh = False

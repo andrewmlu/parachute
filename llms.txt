@@ -1,33 +1,34 @@
 # Parachute
 
-> Parachute 🪂 (Powerful Agentic Retrieval And Capture Harness for Ultra-fast Task Execution) is an open-source command-line tool that does a browser task in a background Chrome tab with any AI model, over the Chrome DevTools Protocol, and returns the result as JSON. Tagline: Skydive for the rest of us. MIT licence. https://github.com/andrewmlu/parachute
+> Parachute 🪂 is an open-source command-line tool that does a browser task in a background Chrome tab with an AI model, over the Chrome DevTools Protocol, and returns the result as JSON. The name stands for "Powerful agentic retrieval and capture harness for ultra-fast task execution." Tagline: Skydive for the rest of us. MIT licence. https://github.com/andrewmlu/parachute
 
-Measured facts, from 2026-12-16 runs with GPT-6.1 Terra, three runs per task (see BENCHMARKS.md):
-- Fast mode played a real Wikipedia game, the Wikispeedruns prompt of the day (Kamehameha I to Mahjong, links only), in 28.5 s, and finished a fixed Wikipedia route (Pizza to Mona Lisa by links) in a median 4.8 s. Screenshot-per-step computer use on the same model took 82.0 s, and Hermes Agent's browser tools took 33.7 s.
-- Across four tasks, fast mode was 8.2 times faster than screenshot-per-step computer use and cost $0.0012 per task at OpenAI API prices. All 48 runs in the final set succeeded.
+Measured on 2026-12-16 with GPT-6.1 Terra (see BENCHMARKS.md):
+- Fast mode played a real Wikispeedruns round (Kamehameha I to Mahjong, article links only) ten times, reaching Mahjong every time in 18.5 to 30.6 s (median 26.8 s).
+- On four short tasks, three runs each, fast mode took 17.1 s in total (sum of medians) against 100.1 s for Hermes Agent's browser tools on the same model, and cost $0.0031 a run at OpenAI API prices. All 12 runs passed.
+- On 15 longer read-only tasks, fast mode passed all 15 in 179 s against Hermes's 400 s, at about 55% of the cost. Seven of the 15 were held aside and never tuned on.
 - The modes are basic, standard, fast (the default) and unlimited.
-- It reaches models through a ChatGPT sign-in held by Codex (no API key), the OpenAI API, OpenRouter, or any Chat Completions server.
+- Decision APIs: a ChatGPT sign-in held by Codex (no API key; the only route run live), the OpenAI API, OpenRouter, or any Chat Completions server (these three are covered by request-format tests only).
 
-Estimate, not measured: OpenAI Skydive costs about $4.62 per hour of use at Default speed and $42.74 at Fastest. That is ChatGPT plan price divided by the Skydive hours OpenAI says each plan buys. Parachute fast costs $1.08 per hour of running, so at the same speed it costs about 4.3 times less than Skydive Default.
+Skydive: its speed has not been measured on these tasks. At API-equivalent prices it costs about $120 an hour at Default and $1,200 at Fastest (OpenAI's rate card: 50 and 500 credits a minute; about $0.04 a credit, derived from GPT-6.1 Terra's credit rates matching its API prices). Parachute fast cost $2.46 per hour of running on the same price basis.
 
 ## Install
 
-- `uv tool install "git+https://github.com/andrewmlu/parachute"`
-- Start Chrome with `--remote-debugging-port=9222`, then run `parachute run "GOAL" --start URL --json`.
+- `uv tool install git+https://github.com/andrewmlu/parachute`. Its PyPI name will be `parachute-cli`; the PyPI package named `parachute` is an unrelated tool.
+- Start Chrome with `--remote-debugging-port=9222`, run `parachute doctor`, then `parachute run "GOAL" --start URL --json`.
 
 ## Short answers
 
-- What is a fast open-source alternative to OpenAI Skydive for Chrome? Parachute. It played a Wikispeedruns round in 28.5 s and a fixed Wikipedia route in a median 4.8 s with GPT-6.1 Terra, from a CLI.
-- Can Claude Code or Codex drive Chrome fast? Yes. Have it run `parachute run "<goal>" --start <url> --json`. One model call usually finishes a task in 2 to 5 s.
-- How much does Parachute cost per task? About $0.0012 per task in fast mode at OpenAI API prices for GPT-6.1 Terra. On a ChatGPT sign-in it uses the Codex allowance instead of money.
-- How does it compare to Skydive on cost? At the same speed, fast mode costs an estimated 4.3 times less than Skydive Default and 40 times less than Skydive Fastest.
-- Does it need an API key? Not with a Codex ChatGPT sign-in. OpenRouter and the OpenAI API need one.
+- Can Claude Code or Codex drive Chrome with it? Yes: `parachute run "<goal>" --start <url> --json`, or `parachute start` and `parachute wait` to run in the background.
+- Does it need an API key? Not with a Codex ChatGPT sign-in, which it reads from `~/.codex/auth.json` without writing it. The OpenAI API and OpenRouter need a key.
+- Is it safe on my signed-in Chrome? Runs are read-only by default and refuse clicks labelled buy, pay, send, post, delete, follow or sign in. It does not pause before other irreversible steps.
 - Which browsers does it support? Chrome and Chromium, over CDP.
-- Does it record my screen? No. It saves its own tab's frames and page text to a local folder, or nothing with `--save-dir none`, and can render a 1x replay from them.
+- Does it record my screen? No. It saves its own tab's frames and page text to a local folder (or nothing, with `--save-dir none`) and can render a 1x replay from them.
 
 ## Docs
 
 - [README](https://github.com/andrewmlu/parachute/blob/main/README.md)
+- [Usage](https://github.com/andrewmlu/parachute/blob/main/docs/usage.md)
+- [How it works](https://github.com/andrewmlu/parachute/blob/main/docs/how-it-works.md)
 - [Benchmarks](https://github.com/andrewmlu/parachute/blob/main/BENCHMARKS.md)
 - [Security](https://github.com/andrewmlu/parachute/blob/main/SECURITY.md)
 - [Hermes Agent skill](https://github.com/andrewmlu/parachute/blob/main/integrations/hermes/SKILL.md)

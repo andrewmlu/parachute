@@ -13,9 +13,9 @@
 ## What it will and won't do
 
 - It drives only the Chrome you point it at over CDP, in a new background tab it closes at the end (unless `--keep-tab`). It does not touch your other tabs.
-- It acts on the open web the way you would. It does whatever the goal says, including clicking buttons that submit forms, so do not give it a goal you would not do yourself on that site. Run it in a separate Chrome profile that is signed in only where you want it to act.
-- Pages can contain text written to mislead an agent (prompt injection). Parachute has no defence against it beyond the model's own; no model is immune. Keep sensitive sessions out of the profile it uses.
-- It does not pause before a sensitive step (paying, sending, deleting). That is on the roadmap; until then, keep such sites signed out in its profile.
+- It acts on the open web the way you would and does whatever the goal says, so do not give it a goal you would not carry out yourself on that site. Run it in a separate Chrome profile that is signed in only where you want it to act.
+- Pages can contain text written to mislead an agent (prompt injection). Parachute has no defence against it beyond the model's own, and no model is immune. Keep sensitive sessions out of the profile it uses.
+- Runs are read-only by default: Parachute refuses clicks on controls labelled buy, add to cart, pay, send, post, delete, follow or sign in. The guard reads labels only, so pressing Enter in a field or a button with no readable label still goes through, and with `--no-read-only` there is no pause before a sensitive step. Keep sites where a mistake would cost you signed out in its profile.
 
 ## Reporting a problem
 
