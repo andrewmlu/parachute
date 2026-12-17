@@ -13,7 +13,7 @@ Skydive: its speed has not been measured on these tasks. At API-equivalent price
 
 ## Install
 
-- `uv tool install git+https://github.com/andrewmlu/parachute`. Its PyPI name will be `parachute-cli`; the PyPI package named `parachute` is an unrelated tool.
+- `uv tool install git+https://github.com/andrewmlu/parachute`.
 - Start Chrome with `--remote-debugging-port=9222`, run `parachute doctor`, then `parachute run "GOAL" --start URL --json`.
 
 ## Short answers

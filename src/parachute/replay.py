@@ -1,15 +1,14 @@
 """Render a run from its saved frames and timestamps, with a drawn cursor.
 
 Not a screen recording: the tab runs in the background, so no video of it exists. Each frame shows the newest
-screenshot taken at or before that moment of the run. Under it, in plain words, is the one thing the run was doing then:
+screenshot taken at or before that moment of the run. Under it, in plain words, is what the run was doing then:
 "Thinking…" while the model reads the page and decides, or the action it took, with a box on the element the action
-used. A route of the pages so far fills in as the run goes, and the clock shows the run's own time.
+used. A route of the pages so far fills in as the run goes.
 
-The replay keeps close to the run's real total time, but not to an even pace. A model often sends several actions in
-one reply, and they run within milliseconds of each other. So that each can be read, every caption stays up for at
-least MIN_SHOW_S: the replay slows down there, then catches up in the waits that follow (while the model thinks or a
-page loads), as far as they leave room. The clock always shows the run's real time, so it runs slow, then fast, and
-ends where the run ended.
+Time is the fixed axis. The video runs at the run's real speed, and the clock in the corner ticks like a stopwatch from
+0.0 to the run's final time, then stops. Captions bend to fit it instead: actions a model sent in one reply run
+milliseconds apart, so they share one caption, and every caption stays up at least MIN_SHOW_S, running into the wait
+that follows, so it can be read.
 """
 
 from __future__ import annotations
@@ -17,19 +16,17 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .capture import load
 
-NOTE = ("Drawn from the run's saved screenshots and timestamps, not a screen recording. The clock is the run's real "
-        "time: it slows where actions sent together are shown one at a time, then catches up.")
-MIN_SHOW_S = 0.6        # every caption stays up at least this long
+NOTE = "Drawn from the run's saved screenshots and timestamps, not a screen recording."
+MIN_SHOW_S = 0.6        # every caption stays up at least this long; actions closer together than this share one
 GLIDE_S = 0.35          # the cursor moves to a click point over this long before the click
 PULSE_S = 0.3
 HIGHLIGHT_S = 1.2       # how long the box around an action's element stays up, fading
-HOLD_END_S = 3.0        # the last frame stays up this long, with the result
+HOLD_END_S = 3.0        # the last frame stays up this long, with the result and the clock stopped
 
 BG, TEXT, MUTED = (17, 18, 22), (238, 238, 240), (150, 152, 160)
 ACCENT, FAILED = (255, 190, 40), (240, 96, 84)
@@ -78,17 +75,42 @@ def heading(text: str | None) -> str | None:
     return clip(m.group(1), 40) if m else None
 
 
-def timeline(rows: list[dict]) -> dict:
-    """Frames, captions and the route, each with the moment it is shown, in seconds of the replay."""
+def matches(row: dict, text: str) -> bool:
+    """Whether a row is the moment `text` names: an action's verb ('click'), part of its label, or part of a URL."""
+    text = text.lower()
+    verb = next(iter(row["action"])) if row.get("action") else None
+    return (verb == text or (bool(verb) and text in str(row.get("label") or "").lower())
+            or text in str(row.get("url") or "").lower())
+
+
+def timeline(rows: list[dict], start_at: str | None = None, end_at: str | None = None) -> dict:
+    """Frames, captions and the route, each with the moment it is shown, in seconds of the replay.
+
+    start_at begins the replay at the first action it matches, with the clock at 0.0 there, and end_at ends it at the
+    first row after that it matches (see matches): for a game, the click that starts the round and the finish page.
+    """
     start = next((r for r in rows if r["trigger"] == "start"), rows[0])
     end = next((r for r in rows if r["trigger"] == "end"), rows[-1])
-    t0 = start["ts_ns"]
+    first = start
+    if start_at:
+        first = next((r for r in rows if r["trigger"] == "action" and r.get("action") and matches(r, start_at)), None)
+        if first is None:
+            raise ValueError(f"--start-at {start_at!r} matches nowhere in this run")
+    t0 = first["ts_ns"]
     sec = lambda r: (r["ts_ns"] - t0) / 1e9  # noqa: E731
+    stop = end
+    if end_at:
+        stop = next((r for r in rows if r["ts_ns"] >= t0 and r is not first and matches(r, end_at)), None)
+        if stop is None:
+            raise ValueError(f"--end-at {end_at!r} matches nowhere after the start")
+    rows = [r for r in rows if r["ts_ns"] <= stop["ts_ns"]]       # earlier frames stay: the screen at the start
     frames, events = [], []
     for r in rows:
         image = r.get("image") or r.get("image_same_as")
         if r["trigger"] in ("observe", "action", "final") and image:
             frames.append((sec(r), image))
+        if r["ts_ns"] < t0:
+            continue
         if r["trigger"] == "observe":
             events.append({"t": sec(r), "kind": "read", "text": "Thinking…", "heading": heading(r.get("text"))})
         elif r["trigger"] == "action" and r.get("action"):
@@ -96,16 +118,18 @@ def timeline(rows: list[dict]) -> dict:
             box = None
             if r.get("x") is not None and r.get("w"):
                 box = (r["x"] - r["w"] / 2, r["y"] - r["h"] / 2, r["x"] + r["w"] / 2, r["y"] + r["h"] / 2)
-            events.append({"t": sec(r), "kind": "action", "verb": next(iter(r["action"])), "failed": failed,
+            verb = next(iter(r["action"]))
+            events.append({"t": sec(r), "kind": "action", "verb": verb, "value": r["action"][verb], "failed": failed,
                            "text": describe(r["action"], r.get("label")) + (" (failed)" if failed else ""),
                            "label": r.get("label"), "x": r.get("x"), "y": r.get("y"), "box": box})
     events.sort(key=lambda e: e["t"])
-    last = float("-inf")             # each caption at its real moment, or once the one before has been up long enough
-    for e in events:
-        e["shown"] = last = max(e["t"], last + MIN_SHOW_S)
-    end_s = sec(end)
-    done_at = max(end_s, last + MIN_SHOW_S)
-    pace = [(0.0, 0.0)] + [(e["shown"], e["t"]) for e in events] + [(done_at, end_s)]   # (replay time, run time)
+    end_s = sec(stop)
+    captions, last = [], float("-inf")   # each caption at its real moment, or once the one before has been readable
+    for group in batches(events):
+        e = group[0]
+        last = max(e["t"], last + MIN_SHOW_S)
+        captions.append({"shown": last, "t": e["t"], "kind": e["kind"], "failed": any(g.get("failed") for g in group),
+                         "text": e["text"] if e["kind"] == "read" else together(group)})
     route, trail = [], []                              # route: (shown, pages so far); a clicked link stands in
     tentative = False                                  # for the page it opens until that page is read
     for e in events:
@@ -122,13 +146,48 @@ def timeline(rows: list[dict]) -> dict:
             tentative = True
         else:
             continue
-        route.append((e["shown"], list(trail)))
-    return {"frames": sorted(frames), "events": events, "pace": pace, "route": route, "end_s": end_s,
-            "length": done_at + HOLD_END_S, "done_at": done_at,
-            "clicks": [(e["shown"], e["x"], e["y"]) for e in events if e["kind"] == "action" and e["x"] is not None],
+        route.append((e["t"], list(trail)))
+    return {"frames": sorted(frames), "events": events, "captions": captions, "route": route, "end_s": end_s,
+            "length": end_s + HOLD_END_S,
+            "clicks": [(e["t"], e["x"], e["y"]) for e in events if e["kind"] == "action" and e["x"] is not None],
             "mode": (start.get("mode") or {}).get("name", ""), "model": start.get("model", ""),
             "viewport": start.get("viewport") or [1280, 800],
             "done": end.get("done"), "wall_s": end.get("wall_s"), "answer": end.get("answer"), "reason": end.get("reason")}
+
+
+def batches(events: list[dict]) -> list[list[dict]]:
+    """Events in caption groups: a page read alone, and actions run less than MIN_SHOW_S apart together."""
+    groups: list[list[dict]] = []
+    for e in events:
+        prev = groups[-1][-1] if groups else None
+        if prev and e["kind"] == prev["kind"] == "action" and e["t"] - prev["t"] < MIN_SHOW_S:
+            groups[-1].append(e)
+        else:
+            groups.append([e])
+    return groups
+
+
+def together(group: list[dict]) -> str:
+    """One caption for actions sent together: searches in a row become one, the rest follow with 'then'."""
+    phrases: list[str] = []
+    finds: list[dict] = []
+
+    def flush():
+        if len(finds) == 1:
+            phrases.append(finds[0]["text"])
+        elif finds:
+            terms = [f'"{clip(f["value"], 24)}"' for f in finds]
+            phrases.append("Searching the page for " + ", ".join(terms[:-1]) + " and " + terms[-1])
+        finds.clear()
+
+    for e in group:
+        if e["verb"] == "find":
+            finds.append(e)
+        else:
+            flush()
+            phrases.append(e["text"])
+    flush()
+    return ", then ".join([phrases[0]] + [ph[0].lower() + ph[1:] for ph in phrases[1:]])
 
 
 def cursor_at(t: float, clicks: list[tuple], home: tuple[float, float]) -> tuple[float, float, float]:
@@ -160,9 +219,10 @@ def latest(items: list, t: float, key=lambda item: item[0]):
 class Replay:
     """Draws the replay's frame for any moment p of the replay (seconds from its start)."""
 
-    def __init__(self, rows: list[dict], folder: Path | str, width: int | None = None, title: str | None = None):
+    def __init__(self, rows: list[dict], folder: Path | str, width: int | None = None, title: str | None = None,
+                 start_at: str | None = None, end_at: str | None = None):
         from PIL import ImageFont
-        self.tl = tl = timeline(rows)
+        self.tl = tl = timeline(rows, start_at, end_at)
         self.folder = Path(folder)
         self.vw, self.vh = tl["viewport"]
         self.width = width or self.vw
@@ -178,26 +238,22 @@ class Replay:
         self.title = title or f"Parachute · {tl['mode']} mode · {tl['model']}"
         self.images: dict = {}
 
-    def real(self, p: float) -> float:
-        """The run's own time at moment p of the replay, read off the pace between captions."""
-        pace = self.tl["pace"]
-        for (p0, t0), (p1, t1) in pairwise(pace):
-            if p < p1:
-                return t0 + (t1 - t0) * (p - p0) / (p1 - p0) if p1 > p0 else t1
-        return pace[-1][1]
+    def clock(self, p: float) -> float:
+        """The run's own time at moment p of the replay: the same, until the run ends."""
+        return min(max(p, 0.0), self.tl["end_s"])
 
     def current(self, p: float) -> dict | None:
-        return latest(self.tl["events"], p, key=lambda e: e["shown"])
+        return latest(self.tl["captions"], p, key=lambda c: c["shown"])
 
     def caption(self, p: float) -> str:
         tl = self.tl
-        if p >= tl["done_at"]:
-            wall = tl.get("wall_s") or tl["end_s"]
+        if p >= tl["end_s"]:
+            took = tl["end_s"]
             if tl.get("done"):
-                return f"Done in {wall:.1f} s" + (f": {clip(tl['answer'], 70)}" if tl.get("answer") else "")
-            return f"Stopped after {wall:.1f} s" + (f": {clip(tl['reason'], 60)}" if tl.get("reason") else "")
-        e = self.current(p)
-        return e["text"] if e else "Opening the page…"
+                return f"Done in {took:.1f} s" + (f": {clip(tl['answer'], 70)}" if tl.get("answer") else "")
+            return f"Stopped after {took:.1f} s" + (f": {clip(tl['reason'], 60)}" if tl.get("reason") else "")
+        c = self.current(p)
+        return c["text"] if c else "Opening the page…"
 
     def route(self, p: float) -> list[str]:
         found = latest(self.tl["route"], p)
@@ -219,18 +275,19 @@ class Replay:
     def frame(self, p: float):
         from PIL import Image, ImageDraw
         tl, u = self.tl, self.u
-        t = self.real(p)
+        t = self.clock(p)
         canvas = Image.new("RGB", (self.width, self.height), BG)
         shot = latest(tl["frames"], t) or (tl["frames"][0] if tl["frames"] else None)
         if shot:
             canvas.paste(self.page(shot[1]), (0, self.head))
         over = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(over)
-        done = p >= tl["done_at"]
+        done = p >= tl["end_s"]
+        e = latest([a for a in tl["events"] if a["kind"] == "action" and a["x"] is not None], p, key=lambda a: a["t"])
+        if e and not done and p - e["t"] < HIGHLIGHT_S:
+            self._highlight(d, e, 1 - (p - e["t"]) / HIGHLIGHT_S)
         e = self.current(p)
-        if e and not done and e["kind"] == "action" and e["x"] is not None and p - e["shown"] < HIGHLIGHT_S:
-            self._highlight(d, e, 1 - (p - e["shown"]) / HIGHLIGHT_S)
-        self._header(d, min(t, tl["end_s"]))
+        self._header(d, t)
         self._footer(d, p, e, done)
         canvas = Image.alpha_composite(canvas.convert("RGBA"), over).convert("RGB")
         x, y, pulse = cursor_at(p, tl["clicks"], (self.vw * 0.5, self.vh * 0.6))
@@ -298,10 +355,10 @@ def _wrap(d, text: str, font, width: float) -> list[str]:
     return [*lines, line] if line else lines
 
 
-def render(log: str, out: str, speed: float = 1.0, width: int | None = None, fps: int = 12,
-           title: str | None = None) -> str:
+def render(log: str, out: str, speed: float = 1.0, width: int | None = None, fps: int = 10,
+           title: str | None = None, start_at: str | None = None, end_at: str | None = None) -> str:
     """Write the replay of a run's log to out (.webp, .gif or .mp4). The width defaults to the frames' own width."""
-    r = Replay(load(log), Path(log).parent, width, title)
+    r = Replay(load(log), Path(log).parent, width, title, start_at, end_at)
     n = int(r.tl["length"] * fps / speed) + 1
     frames = (r.frame(i * speed / fps) for i in range(n))
     return _encode(frames, out, fps, (r.width, r.height))

@@ -215,7 +215,11 @@ def cmd_replay(args) -> int:
     except ImportError:
         raise SetupError('replays need Pillow: pip install pillow, or install with the extra, '
                          '"parachute-cli[replay] @ git+https://github.com/andrewmlu/parachute"') from None
-    out = render(args.log, args.out, speed=args.speed, width=args.width, fps=args.fps, title=args.title)
+    try:
+        out = render(args.log, args.out, speed=args.speed, width=args.width, fps=args.fps, title=args.title,
+                     start_at=args.start_at, end_at=args.end_at)
+    except ValueError as e:
+        raise SetupError(str(e)) from None
     print(out)
     return 0
 
@@ -354,8 +358,12 @@ def parser() -> argparse.ArgumentParser:
     v.add_argument("--out", default="replay.gif", help="output file: .gif (default), .webp or .mp4")
     v.add_argument("--speed", type=float, default=1.0)
     v.add_argument("--width", type=int, help="pixels wide (default: the frames' own width)")
-    v.add_argument("--fps", type=int, default=12)
+    v.add_argument("--fps", type=int, default=10, help="frames a second (default 10: one frame per tenth on the clock)")
     v.add_argument("--title", default=None)
+    v.add_argument("--start-at", help="begin at the first action this names, with the clock at 0.0: a verb "
+                   "('click') or part of its label")
+    v.add_argument("--end-at", help="end at the first row after the start this names: a verb, part of a label, "
+                   "or part of a page URL ('/finish')")
     v.set_defaults(func=cmd_replay)
 
     rp = sub.add_parser("report", help="markdown tables of speed, success and cost from eval results")

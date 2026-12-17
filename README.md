@@ -7,9 +7,9 @@
 
 Powerful agentic retrieval and capture harness for ultra-fast task execution. Parachute does a browser task in a background Chrome tab: it reads the page as text, asks a model for a plan, and acts on each step as the plan streams in. An agent calls it as one command and gets the answer back as JSON. It is inspired by [OpenAI Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) and [Freefall](https://github.com/walidboulanouar/freefall).
 
-![Parachute playing a real Wikispeedruns round, Kamehameha I to Mahjong, in 20.9 seconds](docs/demo.gif)
+![Parachute playing a real Wikispeedruns round, Kamehameha I to Mahjong, in 16.8 seconds from the start click to the finish](docs/demo.gif)
 
-*A real [Wikispeedruns](https://wikispeedruns.com) round in 20.9 s with GPT-6.1 Terra, drawn from the run's saved screenshots: the bottom line shows each step as it happens ("Thinking…" while the model reads the page), and the clock is the run's real time.*
+*A real [Wikispeedruns](https://wikispeedruns.com) round with GPT-6.1 Terra: 16.8 s from the click that starts the round to the finish page, drawn from the run's saved screenshots. The video plays at the run's real speed and the clock is the run's real time. The bottom line shows each step as it happens ("Thinking…" while the model reads the page).*
 
 ## What it is for
 
@@ -26,8 +26,6 @@ uv tool install git+https://github.com/andrewmlu/parachute
 # or
 pip install git+https://github.com/andrewmlu/parachute
 ```
-
-Its PyPI name will be `parachute-cli`. The PyPI package named `parachute` is an unrelated drone tool.
 
 ## First run
 
@@ -130,8 +128,12 @@ Without `--step`, `page ID` takes a fresh full-page screenshot of the page the r
 `replay` turns a run's saved screenshots and timestamps into a GIF, WebP or MP4 like the one above. It needs Pillow, which the `replay` extra installs (`uv tool install "parachute-cli[replay] @ git+https://github.com/andrewmlu/parachute"`), and ffmpeg for MP4.
 
 ```bash
-parachute replay …/2026-12-16/134730_wikispeedruns.jsonl --out demo.gif
+parachute replay …/2026-12-16/134730_wikispeedruns.jsonl --start-at click --end-at /finish --out demo.gif
 ```
+
+The replay plays at the run's real speed, ten frames a second, and its clock ticks from 0.0 to the run's final time like a stopwatch. Actions the model sent together share one caption.
+
+`--start-at` begins the replay at the first action it names, with the clock at 0.0 there (a verb such as `click`, or part of the action's label), and `--end-at` ends it at the first later action or page it names (part of a URL works too). For a game round, `--start-at click --end-at /finish` shows only the time from the start click to the finish page.
 
 Each run's log is the `log` field of its result.
 

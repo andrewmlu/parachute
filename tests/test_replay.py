@@ -4,7 +4,7 @@ from itertools import pairwise
 from PIL import Image
 
 from parachute import replay
-from parachute.replay import HOLD_END_S, MIN_SHOW_S, Replay, cursor_at, describe, timeline
+from parachute.replay import HOLD_END_S, MIN_SHOW_S, Replay, cursor_at, describe, latest, timeline
 
 T0 = 10**18
 
@@ -51,38 +51,47 @@ def test_each_action_is_said_in_plain_words():
     assert describe({"note": "x" * 200}, None).endswith("…")
 
 
-def test_actions_that_ran_at_once_are_shown_one_at_a_time_and_the_total_time_is_kept():
+def test_the_clock_is_the_run_s_own_time_at_every_moment():
     tl = timeline(rows())
-    acts = actions(tl)
-    assert [e["text"] for e in acts] == ['Clicking "Italy"', 'Searching the page for "Rome": found 14 times',
-                                         'Searching the page for "Milan": not found',
-                                         'Typing "pizza" into Search (failed)', 'Clicking "Leonardo da Vinci"']
-    shown = [e["shown"] for e in acts]
-    assert all(b - a >= MIN_SHOW_S - 1e-9 for a, b in pairwise(shown))
-    assert shown[:2] == [2.0, 4.0]                     # at their real moment when nothing is waiting
-    assert round(shown[-1], 6) == round(max(6.0, 4.0 + 3 * MIN_SHOW_S), 6)                        # caught up in the wait after the batch
-    assert tl["done_at"] - tl["end_s"] < MIN_SHOW_S and tl["length"] == tl["done_at"] + HOLD_END_S
     r = Replay(rows(), ".", width=320)
-    assert 4.0 < r.real(shown[2] - 0.01) < 4.02         # the clock slows while the batch is shown
-    assert r.real(1.0) == 1.0 and r.real(tl["done_at"]) == 7.0 == r.real(tl["length"])
+    assert tl["length"] == tl["end_s"] + HOLD_END_S == 7.0 + HOLD_END_S
+    for p in (0.0, 1.0, 2.0, 4.01, 4.03, 5.5, 6.99):
+        assert r.clock(p) == p                         # never slowed, stretched or caught up
+    assert r.clock(tl["length"]) == 7.0                # it stops at the finish, like a stopwatch
+    assert [round(r.clock(i / 12), 6) for i in range(13)] == [round(i / 12, 6) for i in range(13)]
+
+
+def test_actions_sent_together_share_one_caption_and_each_caption_stays_readable():
+    tl = timeline(rows())
+    texts = [c["text"] for c in tl["captions"]]
+    assert 'Searching the page for "Rome" and "Milan", then typing "pizza" into Search (failed)' in texts
+    shown = [c["shown"] for c in tl["captions"]]
+    assert all(b - a >= MIN_SHOW_S - 1e-9 for a, b in pairwise(shown))
+    batch = next(c for c in tl["captions"] if c["text"].startswith("Searching"))
+    assert batch["shown"] == 4.0                       # at its real moment
+    assert [e["t"] for e in actions(tl)][1:4] == [4.0, 4.02, 4.04]     # the events keep their real times
 
 
 def test_what_the_viewer_reads_at_each_moment():
     r = Replay(rows(), ".", width=320)
-    acts = actions(r.tl)
     assert r.caption(0.2) == "Opening the page…"
     assert r.caption(1.0) == "Thinking…"               # the page was read; the model is deciding
     assert r.caption(2.1) == 'Clicking "Italy"'
     assert r.caption(3.0) == "Thinking…"
-    assert r.caption(acts[2]["shown"] + 0.01) == 'Searching the page for "Milan": not found'
+    assert r.caption(4.3).startswith('Searching the page for "Rome"')
+    assert r.caption(6.1) == 'Clicking "Leonardo da Vinci"'
     assert r.caption(r.tl["length"] - 0.1) == "Done in 7.0 s: Rome"
+
+
+def test_the_note_says_what_the_video_is_and_nothing_about_slowing_down():
+    assert "not a screen recording" in replay.NOTE and "slow" not in replay.NOTE
 
 
 def test_the_route_fills_in_from_page_headings_and_clicked_links():
     r = Replay(rows(), ".", width=320)
     assert r.route(1.0) == ["Pizza"]
     assert r.route(2.1) == ["Pizza", "Italy"]           # the clicked link, until the next page names itself
-    assert r.route(actions(r.tl)[-1]["shown"] + 0.01) == ["Pizza", "Italy", "Leonardo da Vinci"]
+    assert r.route(6.01) == ["Pizza", "Italy", "Leonardo da Vinci"]
 
 
 def test_cursor_glides_to_each_click_and_pulses():
@@ -112,3 +121,29 @@ def test_render_writes_an_animated_webp_without_ffmpeg(tmp_path, monkeypatch):
     out = replay.render(str(log), str(tmp_path / "run.webp"), fps=4)
     im = Image.open(out)
     assert im.format == "WEBP" and im.n_frames > 3 and im.size[0] == 320
+
+
+def test_start_at_and_end_at_trim_the_replay_and_rezero_the_clock():
+    tl = timeline(rows(), start_at="Italy", end_at="Leonardo")
+    acts = actions(tl)
+    assert acts[0]["text"] == 'Clicking "Italy"' and acts[0]["t"] == 0.0     # the clock is 0.0 at the start click
+    assert acts[-1]["text"] == 'Clicking "Leonardo da Vinci"'
+    assert all(e["t"] >= 0 for e in tl["events"])                             # the lead-in is gone
+    assert tl["end_s"] == 4.0                                                  # start click to the end match
+    r = Replay(rows(), ".", width=320, start_at="Italy", end_at="Leonardo")
+    assert r.caption(0.01) == 'Clicking "Italy"'
+    assert latest(r.tl["frames"], r.clock(0.0))[1] == "a.jpg"                  # the screen as it was at the click
+    assert r.caption(r.tl["length"] - 0.1) == "Done in 4.0 s: Rome"
+
+
+def test_end_at_can_name_a_page_by_its_url_and_a_verb_names_the_first_such_action():
+    rs = rows()
+    rs.insert(-1, {"trigger": "action", "ts_ns": at(6.5), "image": "b.jpg", "url": "https://example.com/finish?run=1"})
+    tl = timeline(rs, start_at="click", end_at="/finish")
+    assert tl["end_s"] == 4.5 and tl["frames"][-1] == (4.5, "b.jpg")
+
+
+def test_a_start_at_that_matches_nothing_is_an_error():
+    import pytest
+    with pytest.raises(ValueError, match="nowhere"):
+        timeline(rows(), start_at="Mona Lisa")

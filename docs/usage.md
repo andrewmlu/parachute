@@ -2,7 +2,7 @@
 
 ## First run
 
-You need Python 3.11 or later and Chrome or Chromium. Install with `uv tool install git+https://github.com/andrewmlu/parachute`; on PyPI it will be `parachute-cli`. Do not `pip install parachute`: that PyPI name belongs to an unrelated drone tool.
+You need Python 3.11 or later and Chrome or Chromium. Install with `uv tool install git+https://github.com/andrewmlu/parachute`.
 
 Parachute drives a Chrome that listens on a debugging port. Start one with a profile of its own, so it never touches your everyday browser:
 

@@ -6,7 +6,8 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ### Added
 
-- Replays show one action at a time in plain words (for example: Thinking…, Clicking "Mahjong", Searching the page for "tiles": found once), with the route of pages so far and the run's real clock. Actions sent together are shown in turn, each for at least 0.6 s. The README demo is re-rendered this way from the same run.
+- `parachute replay --start-at` and `--end-at` trim a replay to the part between two moments of the run and start the clock at 0.0 at the first.
+- Replays show what the run is doing in plain words (for example: Thinking…, Clicking "Mahjong", Searching the page for "tiles": found once), with the route of pages so far. They play at the run's real speed with a clock that ticks steadily from 0.0, ten frames a second. Actions sent together share one caption, and each caption stays up at least 0.6 s. The README demo is re-rendered this way from the same run, from the start click to the finish.
 - The `parachute` CLI with `run`, `start`, `status`, `wait`, `resume`, `steer`, `stop`, `page`, `runs`, `doctor`, `eval`, `report`, `replay` and `modes`.
 - Background runs: `start` returns a handle at once, `wait` blocks until the run ends, and `resume` carries on a stopped run from its last page.
 - Steering a running run: `steer ID TEXT` gives it a correction it follows from its next step, and `stop ID` ends it there.
