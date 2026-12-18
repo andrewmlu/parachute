@@ -40,15 +40,15 @@ A real [Wikispeedruns](https://wikispeedruns.com) round, Kamehameha I to Mahjong
 
 ## Speed and cost
 
-| | Seconds | Faster | $ per run |
+| | Time (s) | Faster | Cost (¢) |
 |---|--:|--:|--:|
-| Standard browser tools | 100.1 | 1.0x | 0.0112 |
-| Parachute `basic` | 56.2 | 1.8x | 0.0108 |
-| Parachute `standard` | 24.2 | 4.1x | 0.0073 |
-| **Parachute `fast`** | **17.1** | **5.9x** | **0.0031** |
-| Parachute `unlimited` | 16.2 | 6.2x | 0.0507 |
+| Standard browser tools | 100.1 | 1.0x | 1.12 |
+| Parachute `basic` | 56.2 | 1.8x | 1.08 |
+| Parachute `standard` | 24.2 | 4.1x | 0.73 |
+| **Parachute `fast`** | **17.1** | **5.9x** | **0.31** |
+| Parachute `unlimited` | 16.2 | 6.2x | 5.07 |
 
-Four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, with GPT-6.1 Terra on 16 December 2026. Every Parachute run passed. Seconds are the sum of the four tasks' median times. The first row is standard browser tools (e.g., Hermes, Codex, etc.), which click through a page one tool call at a time; it was measured with [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s browser tools on the same model. `fast` is the default mode. Cost is what the tokens would cost at OpenAI's API prices, whichever way you pay for them.
+Four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, with GPT-6.1 Terra on 16 December 2026. Every Parachute run passed. Time is the sum of the four tasks' median times, in seconds. The first row is standard browser tools (e.g., Hermes, Codex, etc.), which click through a page one tool call at a time; it was measured with [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s browser tools on the same model. `fast` is the default mode. Cost is in US cents per run: what the tokens would cost at OpenAI's API prices, whichever way you pay for them.
 
 On fifteen longer read-only tasks (GOV.UK forms, paginated lists, chains of three to seven Wikipedia articles, the Python docs, MDN and GitHub), fast mode passed all 23 of its runs in 178.8 s against 399.5 s for standard browser tools, 2.2x faster, at 55% of the cost. Seven of those tasks were held aside and never used for tuning.
 
