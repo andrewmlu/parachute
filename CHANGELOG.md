@@ -30,6 +30,7 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ### Changed
 
+- The README opens with a centred title, the measured speed-up, and install and a first run in two lines, followed by the demo, the speed and cost table, Get started, Features, the Roadmap, and a diagram of the steps of a run.
 - Runs are read-only by default. Pass `--no-read-only` to let a run press buy, send, delete and similar controls.
 - Reports price Skydive at API-equivalent rates (about $120 an hour at Default) instead of a plan's price per hour.
 

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" width="400" height="210" role="img" aria-label="Parachute">
+  <g transform="translate(146 0) scale(0.9)">
+  <g stroke="#8b949e" stroke-width="1.6" stroke-linecap="round" fill="none">
+    <path d="M10 52 L55 98 M35 52 L57 98 M60 52 L60 98 M85 52 L63 98 M110 52 L65 98"/>
+  </g>
+  <path fill="#f5b82e" d="M10 52 A50 44 0 0 1 60 8 Q36 18 35 52 Q22.5 44 10 52 Z"/>
+  <path fill="#e8743b" d="M60 8 Q36 18 35 52 Q47.5 44 60 52 Z"/>
+  <path fill="#f5b82e" d="M60 8 L60 52 Q72.5 44 85 52 Q84 18 60 8 Z"/>
+  <path fill="#e8743b" d="M60 8 A50 44 0 0 1 110 52 Q97.5 44 85 52 Q84 18 60 8 Z"/>
+  <rect x="52" y="98" width="16" height="16" rx="3" fill="#e8743b"/>
+</g>
+  <text x="200" y="192" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-1" fill="#f0f6fc">Parachute</text>
+</svg>

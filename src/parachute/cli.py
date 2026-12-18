@@ -272,8 +272,7 @@ def cmd_modes(args) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="parachute", description="Parachute: Skydive for the rest of us. Powerful agentic "
-                                "retrieval and capture harness for ultra-fast task execution: it does a task in a "
+    p = argparse.ArgumentParser(prog="parachute", description="Parachute: Skydive for the rest of us. It does a task in a "
                                 "background Chrome tab and returns the answer.")
     p.add_argument("--version", action="version", version=f"parachute {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)

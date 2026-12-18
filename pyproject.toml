@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "parachute-cli"
 version = "0.1.0"
-description = "Skydive for the rest of us. Powerful agentic retrieval and capture harness for ultra-fast task execution: Chrome tasks with any model, from one CLI."
+description = "Skydive for the rest of us. Up to 6x faster Chrome tasks with any model, from one CLI your agent can call."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
