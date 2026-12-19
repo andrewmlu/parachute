@@ -24,7 +24,7 @@ from pathlib import Path
 from .agent import Result, Task, cost_usd, run
 from .models import Usage
 
-TASK_FIELDS = ("goal", "start", "hints", "id", "no_goto", "read_only")
+TASK_FIELDS = ("goal", "start", "hints", "id", "no_goto", "read_only", "approve", "gate", "files", "out")
 # Exit codes, for run, wait and the job process alike.
 EXIT = {"done": 0, "failed": 1, "max_steps": 1, "timeout": 3, "over_budget": 3, "stopped": 3, "error": 4, "running": 5,
         "died": 4, "handoff": 6}
@@ -37,6 +37,7 @@ def runs_dir() -> Path:
 def task_from(obj: dict) -> Task:
     if not obj.get("goal"):
         raise ValueError("a task needs a goal")
+    obj = {**obj, **{k: [obj[k]] for k in ("approve", "files") if isinstance(obj.get(k), str)}}   # one, as a list
     return Task(**{k: obj[k] for k in TASK_FIELDS if k in obj})
 
 
@@ -54,16 +55,23 @@ def write_json(path: Path, data: dict):
     tmp.replace(path)                 # readers never see half a file
 
 
-def start(task: dict, options: dict, resumed_from: str | None = None) -> dict:
-    """Start a run in its own process and return its handle at once."""
+def record(task: dict, options: dict, resumed_from: str | None = None) -> tuple[str, Path, int]:
+    """A run's folder, with its job written and its lock held (the descriptor is returned): what start makes for a
+    run in another process, and run for one in this process, so either can be resumed, waited for or looked at."""
     run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     d = runs_dir() / run_id
     d.mkdir(parents=True)
     write_json(d / "job.json", {"id": run_id, "task": task, "options": options, "resumed_from": resumed_from,
                                 "started": time.time()})
-    # Take the lock here and hand it to the child, so a wait that starts at once already finds it held.
     lock = os.open(d / "lock", os.O_CREAT | os.O_RDWR)
     fcntl.flock(lock, fcntl.LOCK_EX)
+    return run_id, d, lock
+
+
+def start(task: dict, options: dict, resumed_from: str | None = None) -> dict:
+    """Start a run in its own process and return its handle at once."""
+    # The lock is taken here and handed to the child, so a wait that starts at once already finds it held.
+    run_id, d, lock = record(task, options, resumed_from)
     with open(d / "output.log", "w") as log:
         p = subprocess.Popen([sys.executable, "-m", "parachute.jobs", str(d), str(lock)], stdin=subprocess.DEVNULL,
                              stdout=log, stderr=log, pass_fds=(lock,), start_new_session=True)
@@ -119,14 +127,18 @@ def wait(run_id: str, timeout: float | None = None) -> dict:
     return status(run_id)
 
 
-def resume(run_id: str, options: dict | None = None) -> dict:
+def resume(run_id: str, options: dict | None = None, approve: list[str] | None = None) -> dict:
     """Start a new run that carries on from where this one got to: its steps so far, in the tab it left open (after a
-    hand-off) or else from its last page in a new tab."""
+    hand-off) or else from its last page in a new tab. approve gives the new run the caller's approvals; those the
+    first run had are not carried over, used or not."""
     d = folder(run_id)
     job = json.loads((d / "job.json").read_text())
     progress = json.loads((d / "progress.json").read_text()) if (d / "progress.json").exists() else {}
     left_open = status(run_id).get("tab")
     task = {**job["task"], "start": None if left_open else progress.get("url") or job["task"].get("start")}
+    task.pop("approve", None)
+    if approve:
+        task["approve"] = list(approve)
     opts = {**job["options"], **(options or {}), "history": progress.get("history", []),
             "notes": progress.get("notes", []), **({"tab": left_open} if left_open else {})}
     return start(task, opts, resumed_from=run_id)

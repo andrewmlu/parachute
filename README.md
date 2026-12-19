@@ -43,16 +43,16 @@ A real [Wikispeedruns](https://wikispeedruns.com) round, Kamehameha I to Mahjong
 | | Time (s) | Faster | Cost (¢) |
 |---|--:|--:|--:|
 | Standard browser tools | 100.1 | 1.0x | 1.12 |
-| Parachute `basic` | 56.2 | 1.8x | 1.08 |
-| Parachute `standard` | 24.2 | 4.1x | 0.73 |
-| **Parachute `fast`** | **17.1** | **5.9x** | **0.31** |
-| Parachute `unlimited` | 16.2 | 6.2x | 5.07 |
+| Parachute `basic` | 56.4 | 1.8x | 1.11 |
+| Parachute `standard` | 23.8 | 4.2x | 0.72 |
+| **Parachute `fast`** | **18.3** | **5.5x** | **0.23** |
+| Parachute `unlimited` | 16.1 | 6.2x | 2.77 |
 
-Four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, with GPT-6.1 Terra on 16 December 2026. Every Parachute run passed. Time is the sum of the four tasks' median times, in seconds. The first row is standard browser tools (e.g., Hermes, Codex, etc.), which click through a page one tool call at a time; it was measured with [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s browser tools on the same model. `fast` is the default mode. Cost is in US cents per run: what the tokens would cost at OpenAI's API prices, whichever way you pay for them.
+Four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, with GPT-6.1 Terra on 18 December 2026 (label `v0.3`; the standard-browser-tools row is from 16 December). Every Parachute run passed. Time is the sum of the four tasks' median times, in seconds. The first row is standard browser tools (e.g., Hermes, Codex, etc.), which click through a page one tool call at a time; it was measured with [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s browser tools on the same model. `fast` is the default mode. Cost is in US cents per run: what the tokens would cost at OpenAI's API prices, whichever way you pay for them.
 
-On fifteen longer read-only tasks (GOV.UK forms, paginated lists, chains of three to seven Wikipedia articles, the Python docs, MDN and GitHub), fast mode passed all 23 of its runs in 178.8 s against 399.5 s for standard browser tools, 2.2x faster, at 55% of the cost. Seven of those tasks were held aside and never used for tuning.
+On fifteen longer read-only tasks (GOV.UK forms, paginated lists, chains of three to seven Wikipedia articles, the Python docs, MDN and GitHub), fast mode passed all 23 of its runs in 176.7 s against 399.5 s for standard browser tools, 2.3x faster, at 56% of the cost. Seven of those tasks were held aside and never used for tuning.
 
-OpenAI meters [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) at 50 credits a minute at Default, about $120 an hour at the same API prices. Parachute fast cost $2.46 per hour of running. Skydive's speed has not been measured on these tasks. [BENCHMARKS.md](BENCHMARKS.md) has every table, the method and how to rerun it.
+OpenAI meters [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) at 50 credits a minute at Default, about $120 an hour at the same API prices. Parachute fast cost $1.68 per hour of running. Skydive's speed has not been measured on these tasks. [BENCHMARKS.md](BENCHMARKS.md) has every table, the method and how to rerun it.
 
 ## Get started
 
@@ -94,12 +94,18 @@ You need Python 3.11 or later, Chrome or Chromium, and a model. A ChatGPT sign-i
 
 ## Features
 
-- **Your own Chrome:** runs in a background tab over the DevTools port; your tabs stay where they are.
+- **Your own Chrome:** runs in a background tab over the DevTools port; your tabs stay where they are, and Chrome never comes to the front: a page's new windows open in the run's own tab, and the native file picker is never shown.
 - **Acts while the plan streams:** one model call per page, and each click or keystroke starts as soon as its line arrives.
 - **Reads pages as text:** about 10 ms a page, with a screenshot only when the mode or the model needs one.
+- **Uploads:** `--file PATH` lets a run upload that file, and no other, into a file input or the button that opens one; the native file picker never opens.
+- **Many items:** `--out FILE` lets a run save items as JSON lines, for 50 orders or 100 posts that would not fit in an answer.
+- **Downloads:** the result lists each file a run downloaded, with its state and where Chrome saved it.
+- **Frames:** a same-origin iframe is read in place, its buttons and fields numbered and usable like the page's own; a frame from another site shows as `[frame: URL]`, which the model can open.
 - **Your choice of model:** a ChatGPT sign-in through Codex with no API key, the OpenAI API, OpenRouter, or any Chat Completions server such as vLLM or Ollama.
 - **Four modes:** `basic`, `standard`, `fast` and `unlimited` trade cost for speed; `fast` is the default.
-- **Read-only by default:** refuses clicks on buy, pay, send, post, delete, follow or sign in unless you pass `--no-read-only`.
+- **Read-only by default:** refuses clicks on buy, pay, send, post, delete, follow or sign in, unless you approve that one step with `--approve`, have the run stop and ask with `--gate`, or pass `--no-read-only`.
+- **No secrets to the model:** it never types a password, card number, CVC or one-time code, and their values never reach it, in page text or in a screenshot.
+- **Page actions:** hover menus, key combos such as `Control+A`, waiting for a text to show, scrolling inside a box, and `read all` to read a long page in one turn.
 - **Limits:** a run stops at the time, cost or step limit you set with `--timeout`, `--max-cost` or `--max-steps`.
 - **JSON result:** status, answer, final URL, a full-page screenshot, time and cost, with an exit code for each outcome.
 - **Parallel runs:** several tasks at once from a JSON-lines file, each in its own tab.
@@ -109,7 +115,6 @@ You need Python 3.11 or later, Chrome or Chromium, and a model. A ChatGPT sign-i
 
 ## Roadmap
 
-- A confirmation step before irreversible actions, beyond the read-only guard.
 - An MCP server alongside the CLI.
 - Live evals on OpenRouter and local models.
 - Continuous frame capture for pages that change without navigating, such as video and canvas apps.
@@ -205,10 +210,10 @@ The replay plays at the run's real speed, ten frames a second, and its clock tic
 
 | Mode | What the model reads | Actions per model call | Cost per hour running |
 |---|---|---|--:|
-| `basic` | a screenshot every turn; clicks by pixel | one | $2.80 |
-| `standard` | 12,000 characters of page text, a screenshot on request | every action on the current page | $4.31 |
-| `fast` (default) | 3,000 characters around the visible part, plus `find` for the rest | a whole plan, run as it streams | $2.46 |
-| `unlimited` | the whole page, at priority prices | a whole plan, run as it streams | $46.56 |
+| `basic` | a screenshot every turn; clicks by pixel | one | $2.82 |
+| `standard` | 12,000 characters of page text, a screenshot on request | every action on the current page | $4.37 |
+| `fast` (default) | 3,000 characters around the visible part, plus `find`, or `read all` for one turn | a whole plan, run as it streams | $1.68 |
+| `unlimited` | the whole page, at priority prices | a whole plan, run as it streams | $22.51 |
 
 `parachute modes` lists them, and `--set key=value` overrides any setting in [`modes.json`](src/parachute/modes.json) for one run.
 
@@ -225,13 +230,21 @@ The default model is `gpt-6.1-terra`; choose another with `--model`. The prices 
 
 ## Read-only by default
 
-Parachute does not stop to ask before an irreversible step. So runs are read-only unless you say otherwise: a click on a control labelled buy, add to cart, pay, send, post, delete, follow or sign in is refused, and the model is told why. Pass `--no-read-only`, or `"read_only": false` in a task, when the goal is to press such a button, such as submitting a form. The guard reads labels only: pressing Enter in a field, or a button with no readable label, still goes through.
+Runs are read-only unless you say otherwise: a click on a control labelled buy, add to cart, pay, send, post, delete, follow or sign in is refused, and the model is told why. Three ways let a run press such a button:
 
-Page dialogs are closed as they open, and confirm and prompt dialogs are cancelled, so a dialog never approves anything. A password a password manager has filled reads as `(filled)`, so its value never reaches the model or the saved page text.
+- `--approve TEXT` lets one such click through, once, when its label is TEXT, case and spacing aside. Repeat the flag for more steps, or give `"approve": [...]` in a task. The model is told which steps are approved; only the caller's flags approve anything, and a plugin's refusal stands whatever is approved.
+- `--gate` stops the run at a risky click nobody approved, with status `handoff` and the tab left open. `handoff.confirm` gives the label, page, tab and step, and `parachute resume ID --approve TEXT` carries on from there.
+- `--no-read-only`, or `"read_only": false` in a task, lets every such click through, for a goal such as submitting a form.
+
+Enter or Space on a focused risky button or link, and Enter in a field whose form's submit button is risky, are held to the same rule. The guard reads labels only, so a button with no readable label still goes through.
+
+Page dialogs are closed as they open. A confirm is cancelled, so a dialog never approves anything, unless it is the one a click you approved raises, or the run is `--no-read-only`; then it is accepted. A prompt is always cancelled. The next page read says what each dialog asked and how it was answered.
+
+The model never types a secret. A `type` into a password, card number, CVC, card expiry or one-time-code field (known by its input type, its `autocomplete`, or words in its name, id or label such as card number, CVV or verification code) is refused, and the model is told that your credential store fills it. A promo, coupon, discount, gift, zip or postal code is not a secret. A secret field reads as `input card-number "Card number"`, and once filled as `value="(filled)"`, and the page draws it masked like a password, so its value reaches neither the model, the saved page text nor a screenshot.
 
 ## For agents
 
-`parachute run "<goal>" --start <url> --json` prints one result object. Its fields are `status`, `reason`, `answer`, `final_url`, `wall_s`, `steps`, `cost_usd`, `notes`, `log`, `image`, `page_text`, `tab` (set when the tab was left open), `pages` and `key_pages`. The exit code follows the status:
+`parachute run "<goal>" --start <url> --json` prints one result object. Its fields are `id` (for `resume` after a hand-off), `status`, `reason`, `answer`, `final_url`, `wall_s`, `steps`, `cost_usd`, `notes`, `log`, `image`, `page_text`, `tab` (set when the tab was left open), `pages`, `key_pages`, `downloads`, and `out` and `saved` with `--out`. The exit code follows the status:
 
 | Exit code | Status |
 |---|---|
@@ -241,7 +254,7 @@ Page dialogs are closed as they open, and confirm and prompt dialogs are cancell
 | 3 | `timeout`, `over_budget` or `stopped` |
 | 4 | `error`, including setup problems: no Chrome, no sign-in, a used-up usage limit |
 | 5 | still running (from `wait --timeout`) |
-| 6 | `handoff`: a plugin stopped the run for a person's step and left the tab open |
+| 6 | `handoff`: a plugin or `--gate` stopped the run for a person's step and left the tab open |
 
 [llms.txt](llms.txt) is a short summary for models, and [docs/usage.md](docs/usage.md) has the full usage.
 
@@ -261,8 +274,9 @@ Most of a browser agent's time goes to model calls. Standard browser tools make 
 ## Limits
 
 - It is not a scraper for thousands of pages.
-- No pause before an irreversible step. The read-only default refuses risky clicks by their label only.
+- The read-only guard and `--gate` know a risky step by its label only.
 - Bot checks and sign-in walls end a run with status `failed`; Parachute does not get around them.
+- Popups load in the run's own tab, so a sign-in that needs the popup's link back to its opener (`window.opener`) can't finish there.
 - Clicking by link text can pick the wrong link when two links share words: one long-task run took 66 s because of it.
 - Chrome and Chromium only, over the DevTools protocol.
 - Only the Codex sign-in has been run live; the other APIs are tested offline.

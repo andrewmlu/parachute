@@ -49,3 +49,12 @@ def test_instructions_differ_by_read_and_batch():
     assert "screenshot" in instructions("image", "one")
     assert "visible text" in instructions("text", "chain")
     assert instructions("text", "page") != instructions("text", "chain")
+
+
+def test_rows_inside_an_action_are_never_taken_for_actions():
+    # A saved row can have keys that are verbs ("type", "done"): only objects at the action level are actions.
+    text = '{"actions":[{"save":[{"title":"A","type":"hardcover"},{"title":"B","done":true}]},{"done":"2 saved"}]}'
+    for size in (1, 4, len(text)):
+        chunks = [text[i:i + size] for i in range(0, len(text), size)]
+        assert feed_all(chunks) == [{"save": [{"title": "A", "type": "hardcover"}, {"title": "B", "done": True}]},
+                                    {"done": "2 saved"}]

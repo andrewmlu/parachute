@@ -4,8 +4,35 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ## Unreleased
 
+### Fixed
+
+- `{"wait": "text"}` also finds the text inside a same-origin frame; `scroll` with `at`, and a hover by name, reach into shadow roots and frames; and a download with no name, or an older file of its name, is not given a path.
+- The read of the page a run ended on runs no plugin, so a plugin's hand-off there no longer replaces a finished run's answer or a gate's confirm. A resumed `--out` run counts the items already in its file, and a task's `files` given as one string is one file.
+- A page's `window.print()` does nothing in a run, since a print sheet would bring Chrome to the front, and the next page read says the page asked to print.
+- Under read-only, Control or Meta+Enter in a field with no form (a post box, a chat) is refused like a send unless approved by the key's name (`--approve Meta+Enter`), and Enter is checked against the focused element inside frames and shadow roots and against a submit button tied to the form from outside it.
+- A field whose `autocomplete` names a card number, CVC, expiry or one-time code is a secret whatever its label says ("gift card" included); typing into the focused field is checked inside frames and shadow roots too; and every screenshot draws secret fields masked, also one filled after the last page read.
+- An address over 100 characters is cut to its first 100 in what the model reads (the step history, the page line, find results), since a checkout address can run to 1,500 characters in every prompt; results and logs keep it whole.
+- A hand-off from `parachute run` can be resumed: `run` keeps the same run folder as `start`, and its result gives the run's `id`.
+- A run saving items with `--out` sees the whole page every turn and skips an item it already saved, so a list read twice is not saved twice and no item on a page is left for later; a run collecting a multi-page order list had saved some orders twice and missed others.
+- A page the run already read says so ("you were here before, at step 2"), so a run stops going back to a page for something it does not show, as when one run opened the same order's details three times.
+- The page text a fast run sees now follows the scroll position past a fixed header or sidebar, which had kept it at the top of a scrolling feed or order list. The steps so far come before the notes in the prompt, so its start stays the same from turn to turn for the API's prompt cache.
+- A run no longer brings Chrome to the front: the native file picker a file input opens is never shown, and links, forms and `window.open` that would open a new window or tab load in the run's own tab. Frames from other sites get the same guards, and a click on a file input is refused.
+
 ### Added
 
+- `evals/capabilities.json` (13 tasks on public test pages) runs with the new task keys (`approve`, `gate`, `files`, `out`), and eval checks gain `status_is`, `handoff_has`, `page_not_contains`, `downloads_min` and `saved_min`. An eval's output file goes under the save dir, and a tab a hand-off leaves open is closed.
+- `{"scroll": "down", "at": N}` scrolls inside the box under N (a chat pane, a drawer, a picker) by most of that box's height, and the page read marks a control `disabled`, `expanded` or `collapsed`.
+- `{"hover": N}` moves the mouse over an element, for menus that open on hover (a picture can be named by its alt text), and `{"key": "Control+A"}`, `"Meta+Enter"` or `"Shift+Tab"` press key combos; Enter with any modifier goes through the read-only guard like Enter.
+- `{"wait": "text"}` waits up to 15 s for the text to show on the page, watching the page's changes rather than polling, and fails the plan if it never does; a number still waits that many seconds.
+- Popups load in the run's own tab, and a page that closes itself there, as a finished sign-in popup does, is reported in the next page read so the model goes back.
+- `--out FILE` (task key `out`): the `save` action appends items to FILE as JSON lines, and the result gives `out` and `saved`, so a run can collect more than fits in its answer.
+- Downloads: the result's `downloads` lists each file the run downloaded (url, name, state, and the path where Chrome saved it), and the page read says when one starts and ends. Chrome's download folder is never changed.
+- `{"read": "all"}` shows the whole page text (up to 20,000 characters) on the next turn, so a long list is read in one step instead of by scrolling and finding.
+- Uploads: `--file PATH` (task key `files`) allows one file, and the `upload` action puts it into a file input or the file chooser a button opens. Other paths are refused, and the prompt mentions uploads only when a task has files.
+- Same-origin iframes are read inline, with their elements numbered, clickable and typeable at their true place on the page; a cross-origin frame shows as `[frame: URL]`. Typing into a rich-text editor replaces its text instead of adding to it.
+- The model cannot type into a password, card number, CVC, card expiry or one-time-code field; the run tells it the caller's credential store fills it, and those fields read as `(filled)` and are drawn masked, so no page text or screenshot shows their values.
+- A confirm dialog is accepted when an approved click raises it, or in a `--no-read-only` run; elsewhere it is still cancelled, a prompt always is, and every dialog is reported in the next page read.
+- Approvals: `--approve TEXT` (task key `approve`) lets one risky click through by its label, once, and `--gate` (task key `gate`) stops the run at an unapproved risky click with status `handoff` and `handoff.confirm`, so `parachute resume ID --approve TEXT` can carry on in the same tab.
 - `parachute replay --start-at` and `--end-at` trim a replay to the part between two moments of the run and start the clock at 0.0 at the first.
 - Replays show what the run is doing in plain words (for example: Thinking…, Clicking "Mahjong", Searching the page for "tiles": found once), with the route of pages so far. They play at the run's real speed with a clock that ticks steadily from 0.0, ten frames a second. Actions sent together share one caption, and each caption stays up at least 0.6 s. The README demo is re-rendered this way from the same run, from the start click to the finish.
 - The `parachute` CLI with `run`, `start`, `status`, `wait`, `resume`, `steer`, `stop`, `page`, `runs`, `doctor`, `eval`, `report`, `replay` and `modes`.
@@ -30,6 +57,7 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ### Changed
 
+- Benchmarks re-run on the current build (label `v0.3`): short tasks in all four modes, the fifteen long tasks, and a new Capabilities section of thirteen tasks. Fast mode now takes 18.3 s in sum on the short tasks (17.1 s before) at $0.0023 a run ($0.0031), and the long tasks 176.7 s against 399.5 s for standard browser tools.
 - The README opens with a centred title, the measured speed-up, and install and a first run in two lines, followed by the demo, the speed and cost table, Get started, Features, the Roadmap, and a diagram of the steps of a run.
 - Runs are read-only by default. Pass `--no-read-only` to let a run press buy, send, delete and similar controls.
 - Reports price Skydive at API-equivalent rates (about $120 an hour at Default) instead of a plan's price per hour.

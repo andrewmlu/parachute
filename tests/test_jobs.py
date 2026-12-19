@@ -107,7 +107,8 @@ def test_page_returns_any_page_a_finished_run_saved(tmp_path, monkeypatch, capsy
     assert cli.main(["page", "r4", "--step", "0"]) == 2
 
 
-def test_tasks_come_from_stdin_as_json_lines_and_run_at_once(monkeypatch, capsys):
+def test_tasks_come_from_stdin_as_json_lines_and_run_at_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PARACHUTE_RUNS", str(tmp_path))
     lines = [json.dumps({"goal": "a", "start": "https://a.test"}), json.dumps({"goal": "b"})]
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines) + "\n"))
     running, peak = [], []
@@ -169,3 +170,74 @@ def test_doctor_says_what_to_fix_without_calling_anything(capsys):
     out = capsys.readouterr().out
     assert code == 4
     assert "--remote-debugging-port=9222" in out and "OPENROUTER_API_KEY" in out
+
+
+def test_approvals_and_the_gate_come_from_flags_or_the_task():
+    parse = cli.parser().parse_args
+    [t] = cli.read_tasks(parse(["run", "x", "--approve", "Add to Cart", "--approve", "Place order", "--gate"]))
+    assert t["approve"] == ["Add to Cart", "Place order"] and t["gate"] is True
+    assert "approve" not in cli.read_tasks(parse(["run", "x"]))[0]
+    task = jobs.task_from({"goal": "x", "approve": "Submit", "gate": True})
+    assert task.approve == ["Submit"] and task.gate
+
+
+def test_resume_carries_only_the_new_approvals(tmp_path, monkeypatch):
+    # An approval is for one step: one the first run used up, or never needed, is not given again.
+    monkeypatch.setenv("PARACHUTE_RUNS", str(tmp_path))
+    make_run(tmp_path, "r5", {"goal": "buy", "approve": ["Add to Cart", "Gift wrap"], "gate": True}, {},
+             {"url": "https://shop.test/checkout"})
+    started = {}
+    monkeypatch.setattr(jobs, "start", lambda task, opts, resumed_from=None: started.update(task=task) or {"id": "r6"})
+    jobs.resume("r5", {}, approve=["Place your order"])
+    assert started["task"]["approve"] == ["Place your order"] and started["task"]["gate"] is True
+    jobs.resume("r5", {})
+    assert "approve" not in started["task"]
+
+
+def test_files_to_upload_come_from_flags_or_the_task():
+    parse = cli.parser().parse_args
+    [t] = cli.read_tasks(parse(["run", "x", "--file", "a.pdf", "--file", "b.png"]))
+    assert t["files"] == ["a.pdf", "b.png"] and jobs.task_from(t).files == ["a.pdf", "b.png"]
+    assert "files" not in cli.read_tasks(parse(["run", "x"]))[0]
+
+
+def test_an_output_file_comes_from_the_flag_or_the_task():
+    parse = cli.parser().parse_args
+    [t] = cli.read_tasks(parse(["run", "x", "--out", "rows.jsonl"]))
+    assert t["out"] == "rows.jsonl" and jobs.task_from(t).out == "rows.jsonl"
+
+
+def test_a_hand_off_from_run_can_be_resumed_like_one_from_start(tmp_path, monkeypatch, capsys):
+    # run used to keep no record, so its hand-off said "resume with this run's id" and there was none.
+    monkeypatch.setenv("PARACHUTE_RUNS", str(tmp_path))
+
+    async def fake_run(task, cdp=None, log=None, progress=None, **opts):
+        progress({"url": "https://shop.test/cart", "history": ["1. click Checkout -> failed: stopped"], "notes": []})
+        r = fake_result(task, "handoff", None)
+        r.tab, r.handoff = "TAB9", {"confirm": {"label": "Place order"}}
+        return r
+
+    class FakeCDP:
+        @classmethod
+        async def connect(cls, url):
+            return cls()
+
+        async def close(self):
+            pass
+    monkeypatch.setattr(cli, "run", fake_run)
+    monkeypatch.setattr("parachute.cdp.CDP", FakeCDP)
+    assert cli.main(["run", "buy it", "--gate", "--json", "--save-dir", "none"]) == 6
+    out = json.loads(capsys.readouterr().out)
+    assert out["id"] and jobs.status(out["id"])["status"] == "handoff"
+    started = {}
+    monkeypatch.setattr(jobs, "start", lambda task, opts, resumed_from=None: started.update(
+        task=task, opts=opts, resumed_from=resumed_from) or {"id": "next"})
+    jobs.resume(out["id"], {}, approve=["Place order"])
+    assert started["opts"]["tab"] == "TAB9" and started["resumed_from"] == out["id"]
+    assert started["opts"]["history"] == ["1. click Checkout -> failed: stopped"]
+    assert started["task"]["approve"] == ["Place order"] and started["task"]["gate"] is True
+
+
+def test_a_single_file_or_approval_given_as_a_string_is_one_item():
+    task = jobs.task_from({"goal": "x", "files": "cv.pdf", "approve": "Send"})
+    assert task.files == ["cv.pdf"] and task.approve == ["Send"]

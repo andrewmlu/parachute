@@ -2,14 +2,15 @@
 
 > Parachute 🪂 is an open-source command-line tool that does a browser task in a background Chrome tab with an AI model, over the Chrome DevTools Protocol, and returns the result as JSON. The name stands for "Powerful agentic retrieval and capture harness for ultra-fast task execution." Tagline: Skydive for the rest of us. MIT licence. https://github.com/andrewmlu/parachute
 
-Measured on 2026-12-16 with GPT-6.1 Terra (see BENCHMARKS.md):
+Measured with GPT-6.1 Terra (see BENCHMARKS.md; short and long tasks on 2026-12-18, label v0.3; the Wikispeedruns runs on 2026-12-16):
 - Fast mode played a real Wikispeedruns round (Kamehameha I to Mahjong, article links only) ten times, reaching Mahjong every time in 18.5 to 30.6 s (median 26.8 s).
-- On four short tasks, three runs each, fast mode took 17.1 s in total (sum of medians) against 100.1 s for Hermes Agent's browser tools on the same model, and cost $0.0031 a run at OpenAI API prices. All 12 runs passed.
-- On 15 longer read-only tasks, fast mode passed all 15 in 179 s against Hermes's 400 s, at about 55% of the cost. Seven of the 15 were held aside and never tuned on.
+- On four short tasks, three runs each, fast mode took 18.3 s in total (sum of medians) against 100.1 s for Hermes Agent's browser tools on the same model, and cost $0.0023 a run at OpenAI API prices. All 12 runs passed.
+- On 15 longer read-only tasks, fast mode passed all 23 of its runs in 177 s against Hermes's 400 s, at about 56% of the cost. Seven of the 15 were held aside and never tuned on.
+- On 13 capability tasks (approvals, the gate, secrets, iframes, uploads, downloads, new windows, waits, scrolling, hover, key combos, saving items), fast mode passed 12; hovering one of three identical pictures failed.
 - The modes are basic, standard, fast (the default) and unlimited.
 - Decision APIs: a ChatGPT sign-in held by Codex (no API key; the only route run live), the OpenAI API, OpenRouter, or any Chat Completions server (these three are covered by request-format tests only).
 
-Skydive: its speed has not been measured on these tasks. At API-equivalent prices it costs about $120 an hour at Default and $1,200 at Fastest (OpenAI's rate card: 50 and 500 credits a minute; about $0.04 a credit, derived from GPT-6.1 Terra's credit rates matching its API prices). Parachute fast cost $2.46 per hour of running on the same price basis.
+Skydive: its speed has not been measured on these tasks. At API-equivalent prices it costs about $120 an hour at Default and $1,200 at Fastest (OpenAI's rate card: 50 and 500 credits a minute; about $0.04 a credit, derived from GPT-6.1 Terra's credit rates matching its API prices). Parachute fast cost $1.68 per hour of running on the same price basis.
 
 ## Install
 
@@ -20,7 +21,8 @@ Skydive: its speed has not been measured on these tasks. At API-equivalent price
 
 - Can Claude Code or Codex drive Chrome with it? Yes: `parachute run "<goal>" --start <url> --json`, or `parachute start` and `parachute wait` to run in the background.
 - Does it need an API key? Not with a Codex ChatGPT sign-in, which it reads from `~/.codex/auth.json` without writing it. The OpenAI API and OpenRouter need a key.
-- Is it safe on my signed-in Chrome? Runs are read-only by default and refuse clicks labelled buy, pay, send, post, delete, follow or sign in. It does not pause before other irreversible steps.
+- Is it safe on my signed-in Chrome? Runs are read-only by default and refuse clicks labelled buy, pay, send, post, delete, follow or sign in (Enter on such a button or form too). `--approve TEXT` lets one such step through, and `--gate` stops the run there for the caller instead (status handoff); `parachute resume ID --approve TEXT` goes on. The model never types a password, card number, CVC or one-time code, and those values never reach it. Chrome never comes to the front: popups load in the run's own tab and the native file picker never opens.
+- What else can a run do? Read same-origin iframes, upload files the caller names with `--file`, report its downloads, save many items to a JSON-lines file with `--out`, wait for a text to show, hover, press key combos, and read a whole long page in one turn.
 - Which browsers does it support? Chrome and Chromium, over CDP.
 - Does it record my screen? No. It saves its own tab's frames and page text to a local folder (or nothing, with `--save-dir none`) and can render a 1x replay from them.
 

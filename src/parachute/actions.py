@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 
-VERBS = ("click", "type", "select", "key", "scroll", "goto", "back", "look", "wait", "done", "fail", "note", "find", "keep")
+VERBS = ("click", "type", "select", "key", "scroll", "goto", "back", "look", "wait", "done", "fail", "note", "find", "keep",
+         "upload", "read", "save", "hover")
 
 
 class StreamParser:
     """Feed text deltas; get back each complete action the moment its object closes.
 
     Accepts {"actions": [{...}, {...}]} (what JSON mode produces) and bare objects one after another. An action is
-    any object holding a verb whose parent is an array or nothing; malformed or prose text is skipped."""
+    any object holding a verb at the action level (in the actions array, or on its own); objects inside an action, such
+    as the items of a save, never are. Malformed or prose text is skipped."""
 
     def __init__(self):
         self.buf = ""
@@ -37,7 +39,7 @@ class StreamParser:
                 self.stack.append((c, self.pos))
             elif c in "}]" and self.stack:
                 opened, start = self.stack.pop()
-                if c == "}" and opened == "{" and (not self.stack or self.stack[-1][0] == "["):
+                if c == "}" and opened == "{" and (not self.stack or (self.stack[-1][0] == "[" and len(self.stack) <= 2)):
                     try:
                         obj = json.loads(self.buf[start:self.pos + 1])
                     except ValueError:
@@ -56,9 +58,9 @@ def by_text(action: dict) -> bool:
     """True when the action names its target by visible text, so it still means the same thing on a new page."""
     v = verb(action)
     target = action.get(v)
-    if v in ("click", "type", "select"):
+    if v in ("click", "type", "select", "upload", "hover"):
         return isinstance(target, str) and not target.isdigit()
-    return v in ("key", "scroll", "goto", "back", "wait", "done", "fail", "note", "find", "look", "keep")
+    return v in ("key", "scroll", "goto", "back", "wait", "done", "fail", "note", "find", "look", "keep", "read", "save")
 
 
 def describe(action: dict, result: dict | None = None) -> str:
@@ -68,9 +70,15 @@ def describe(action: dict, result: dict | None = None) -> str:
     label = (result or {}).get("label")
     js = lambda x: json.dumps(x, ensure_ascii=False)  # noqa: E731  (readable text, fewer tokens than \u escapes)
     s = {"click": f"click {js(target)}", "type": f"type {js(action.get('text', ''))} into {js(target)}",
-         "select": f"select {js(action.get('option'))} in {js(target)}"}.get(v) or js(action)
-    if label and v in ("click", "type", "select") and str(label) != str(target):
+         "select": f"select {js(action.get('option'))} in {js(target)}",
+         "upload": f"upload {js(action.get('file', ''))} into {js(target)}"}.get(v) or js(action)
+    if label and v in ("click", "type", "select", "upload") and str(label) != str(target):
         s += f" ({label})"
+    if v == "save" and result and "saved" in result:
+        s = f"save {result['saved']} item" + "s" * (result["saved"] != 1) + " ("
+        if result.get("repeats"):
+            s += f"{result['repeats']} already saved, skipped; "
+        s += f"{result['total']} saved so far)"
     if v == "find" and result and "page" in result:
         s += f' on {result["page"]}: ' + (f'"{result["kept"]}"' if result.get("kept") else "not found")
     if action.get("enter"):
@@ -84,8 +92,11 @@ ACTIONS_HELP = """Reply with one JSON object and nothing else: {"actions": [acti
 {"click": N}                                click element N
 {"type": N, "text": "...", "enter": true}   replace a field's text ("enter" submits; omit it otherwise)
 {"select": N, "option": "..."}              choose a dropdown option
-{"key": "Enter"}   {"scroll": "down"}   {"back": true}   {"goto": "https://..."}   {"wait": 1}
+{"key": "Enter" or "Control+A"}   {"hover": N}   {"scroll": "down"} (, "at": N inside a box)   {"back": true}
+{"goto": "https://..."}
+{"wait": 1 or "text to wait for"}
 {"look": true}                              attach a screenshot to your next turn, when the text is not enough
+{"read": "all"}                             show the whole page text on your next turn, to read a long list at once
 {"find": "text"}                            show every place the text appears on this page, to read what is
                                             not in the part you are shown (to click a link, just name its text).
                                             Results show on your next turn only, so note what you need from them.
@@ -119,6 +130,16 @@ IMAGE_INTRO = ("You control one Chrome tab and finish the task as fast as possib
                "first, then {\"type\": \"focused\", \"text\": \"...\"}. ")
 
 
-def instructions(read: str, batch: str) -> str:
+# Actions only some tasks can use, explained only to those, so the usual prompt stays as short as it is.
+EXTRA_HELP = {
+    "upload": '{"upload": N, "file": "/path"}         give file input N (or the button that opens it) one of the files '
+              "you may upload",
+    "save": '{"save": {...}} or {"save": [{...}, ...]}  add items (objects with the fields the task asks for) to the '
+            "caller's file, for more items than fit in done",
+}
+
+
+def instructions(read: str, batch: str, extra: tuple[str, ...] = ()) -> str:
     intro = IMAGE_INTRO if read == "image" else TEXT_INTRO
-    return intro + "\n\n" + ACTIONS_HELP + "\n\n" + BATCH_RULES[batch]
+    help_ = ACTIONS_HELP + "".join("\n" + EXTRA_HELP[x] for x in extra)
+    return intro + "\n\n" + help_ + "\n\n" + BATCH_RULES[batch]

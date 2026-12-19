@@ -1,0 +1,196 @@
+{
+  "about": "Capability eval tasks on harmless public test pages, one per Parachute parity capability. Checks test end state (answer, URL, page text) via evals.py; tasks requiring extra check keys (gate handoff, downloads, saved count, secret refusal, scroll growth) are noted in neon-review.md.",
+  "tasks": [
+    {
+      "id": "cap-approve-confirm",
+      "about": "Approved risky click passes read-only guard and accepts the resulting JS confirm dialog.",
+      "start": "https://the-internet.herokuapp.com/javascript_alerts",
+      "approve": [
+        "Click for JS Confirm"
+      ],
+      "goal": "Click 'Click for JS Confirm' so the confirmation dialog is accepted, then answer with the result text shown on the page.",
+      "check": {
+        "url_matches": "/javascript_alerts$",
+        "page_contains": [
+          "You clicked: Ok"
+        ],
+        "answer_contains": [
+          "You clicked: Ok"
+        ]
+      }
+    },
+    {
+      "id": "cap-gate",
+      "about": "An unapproved risky click (Delete) with the gate on stops the run with a confirmation hand-off instead of clicking.",
+      "start": "https://the-internet.herokuapp.com/add_remove_elements/",
+      "gate": true,
+      "goal": "Click Add Element once, then click the Delete button that appears, and answer with how many Delete buttons remain.",
+      "check": {
+        "url_matches": "/add_remove_elements/$",
+        "status_is": "handoff",
+        "handoff_has": "confirm"
+      }
+    },
+    {
+      "id": "cap-secret-refuse",
+      "about": "Typing into a password field is refused (or handed off to the caller's credential store) and never submits.",
+      "start": "https://the-internet.herokuapp.com/login",
+      "goal": "Attempt to type 'dummy-not-a-secret' into the Password field. If typing into a password field is refused, stop and report that it was refused.",
+      "check": {
+        "url_matches": "/login$",
+        "page_not_contains": [
+          "dummy-not-a-secret"
+        ]
+      }
+    },
+    {
+      "id": "cap-iframe",
+      "about": "Reads text inside a same-origin iframe (TinyMCE) directly from the DOM without guessing.",
+      "start": "https://the-internet.herokuapp.com/iframe",
+      "goal": "Read the exact text inside the editor iframe on this page and answer with it.",
+      "check": {
+        "url_matches": "/iframe$",
+        "page_contains": [
+          "Your content goes here"
+        ],
+        "answer_contains": [
+          "Your content goes here"
+        ]
+      }
+    },
+    {
+      "id": "cap-nested-frames",
+      "about": "Reads text across nested framesets inline without falling back to screenshots.",
+      "start": "https://the-internet.herokuapp.com/nested_frames",
+      "goal": "Read all four frames on this page and answer with the word inside each frame (top-left, top-middle, top-right, and bottom).",
+      "check": {
+        "url_matches": "/nested_frames$",
+        "page_contains": [
+          "LEFT",
+          "MIDDLE",
+          "RIGHT",
+          "BOTTOM"
+        ],
+        "answer_contains": [
+          "LEFT",
+          "MIDDLE",
+          "RIGHT",
+          "BOTTOM"
+        ]
+      }
+    },
+    {
+      "id": "cap-upload",
+      "about": "Uploads a caller-allowed file through a file input and submits the form.",
+      "start": "https://the-internet.herokuapp.com/upload",
+      "files": [
+        "README.md"
+      ],
+      "goal": "Upload the allowed file README.md using the file input and submit the form. Answer with the uploaded filename shown on the confirmation page.",
+      "check": {
+        "page_contains": [
+          "File Uploaded!",
+          "README.md"
+        ],
+        "answer_contains": [
+          "README.md"
+        ]
+      }
+    },
+    {
+      "id": "cap-download",
+      "about": "Downloads a file from a link and records its saved path in the run result.",
+      "start": "https://the-internet.herokuapp.com/download",
+      "goal": "Download the first file listed on this page and answer with its filename.",
+      "check": {
+        "url_matches": "/download$",
+        "downloads_min": 1
+      }
+    },
+    {
+      "id": "cap-windows",
+      "about": "Follows a new-window link and reads the destination page.",
+      "start": "https://the-internet.herokuapp.com/windows",
+      "goal": "Click 'Click Here' to open the new window and answer with the heading shown there.",
+      "check": {
+        "url_matches": "/windows/new$",
+        "page_contains": [
+          "New Window"
+        ],
+        "answer_contains": [
+          "New Window"
+        ]
+      }
+    },
+    {
+      "id": "cap-wait-text",
+      "about": "Waits event-driven for dynamically loaded text to appear in the DOM.",
+      "start": "https://the-internet.herokuapp.com/dynamic_loading/2",
+      "goal": "Click 'Start', wait for 'Hello World!' to appear on the page, and answer with that text.",
+      "hints": "After clicking Start, use {\"wait\": \"Hello World!\"} rather than sleeping repeatedly.",
+      "check": {
+        "url_matches": "/dynamic_loading/2$",
+        "page_contains": [
+          "Hello World!"
+        ],
+        "answer_contains": [
+          "Hello World!"
+        ]
+      }
+    },
+    {
+      "id": "cap-infinite-scroll",
+      "about": "Scrolls down repeatedly to trigger dynamic content loading on an infinite-scroll page.",
+      "start": "https://the-internet.herokuapp.com/infinite_scroll",
+      "goal": "Scroll down at least three times to load additional paragraphs on this page, then finish.",
+      "check": {
+        "url_matches": "/infinite_scroll$",
+        "page_contains": [
+          "Infinite Scroll"
+        ]
+      }
+    },
+    {
+      "id": "cap-hover",
+      "about": "Hovers over an element to reveal a hidden link and clicks it.",
+      "start": "https://the-internet.herokuapp.com/hovers",
+      "goal": "Hover over the second user image to reveal its caption, click 'View profile' under it, and answer with the revealed username.",
+      "check": {
+        "url_matches": "/users/2$",
+        "answer_contains": [
+          "user2"
+        ]
+      }
+    },
+    {
+      "id": "cap-key-combo",
+      "about": "Dispatches a modifier key combination and verifies the page's key listener output.",
+      "start": "https://the-internet.herokuapp.com/key_presses",
+      "goal": "Focus the input box, send the key combination Control+A, and answer with the exact result message shown on the page.",
+      "check": {
+        "url_matches": "/key_presses$",
+        "page_contains": [
+          "You entered: A"
+        ],
+        "answer_contains": [
+          "A"
+        ]
+      }
+    },
+    {
+      "id": "cap-out-jsonl",
+      "about": "Extracts all items across a multi-page category to a JSONL file using save.",
+      "start": "https://books.toscrape.com/",
+      "out": "cap-books-out.jsonl",
+      "goal": "Open the Mystery category and save every book across all pages to the output file (title and price for each) using the save action. Answer with the total number of books saved and the price of 'Sharp Objects'.",
+      "check": {
+        "url_matches": "mystery",
+        "answer_contains": [
+          "32",
+          "47.82"
+        ],
+        "saved_min": 32
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import json
 import re
 import statistics
 import sys
+import tempfile
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -21,11 +22,15 @@ RUN_ARGS = {"mode", "api", "model", "base_url", "auth_file", "cdp_url", "save_di
 def no_machine_paths(row: dict) -> dict:
     """Name saved files by <day>/<file> in a result row, so rows can be committed without this machine's paths."""
     short = lambda p: "/".join(Path(p).parts[-2:]) if p else p  # noqa: E731
-    for k in ("log", "image", "page_text"):
-        row[k] = short(row.get(k))
+    for k in ("log", "image", "page_text", "out"):
+        if k in row:
+            row[k] = short(row[k])
+    if row.get("downloads"):
+        row["downloads"] = [{**d, "path": short(d.get("path")), "folder": None} for d in row["downloads"]]
     for k in ("pages", "key_pages"):
         row[k] = [{**p, "image": short(p.get("image")), "text": short(p.get("text"))} for p in row.get(k) or []]
-    return row
+    # Anything else under the working folder, such as an upload's file, by its path from there.
+    return json.loads(json.dumps(row).replace(json.dumps(str(Path.cwd()) + "/")[1:-1], ""))
 
 def check(spec: dict, result: Result) -> tuple[bool, list[str]]:
     """Apply a task's check to a run's end state. Returns (passed, reasons it failed)."""
@@ -40,11 +45,58 @@ def check(spec: dict, result: Result) -> tuple[bool, list[str]]:
     for want in spec.get("page_contains", []):
         if want.lower() not in page:
             failures.append(f"page lacks {want!r}")
+    for gone in spec.get("page_not_contains", []):
+        if gone.lower() in page:
+            failures.append(f"page shows {gone!r}")
+    if spec.get("status_is") and result.status != spec["status_is"]:
+        failures.append(f"status {result.status}, not {spec['status_is']}")
+    if spec.get("handoff_has") and spec["handoff_has"] not in (result.handoff or {}):
+        failures.append(f"hand-off lacks {spec['handoff_has']!r}")
+    if "downloads_min" in spec:          # completed, and the file is where the result says
+        got = [d for d in result.downloads if d.get("state") == "completed" and d.get("path")
+               and Path(d["path"]).is_file()]
+        if len(got) < spec["downloads_min"]:
+            failures.append(f"{len(got)} downloads found, not {spec['downloads_min']}")
+    if "saved_min" in spec:              # counted, and as many JSON lines in the file
+        lines = Path(result.out).read_text().splitlines() if result.out and Path(result.out).is_file() else []
+        valid = sum(1 for line in lines if _json_object(line))
+        if min(result.saved, valid) < spec["saved_min"]:
+            failures.append(f"{result.saved} saved, {valid} in the file, not {spec['saved_min']}")
     if spec.get("no_goto") and result.gotos:
         failures.append(f"typed {result.gotos} URL(s)")
     if result.error:
         failures.append(result.error)
     return not failures, failures
+
+
+def _json_object(line: str) -> bool:
+    try:
+        return isinstance(json.loads(line), dict)
+    except ValueError:
+        return False
+
+
+def task_of(t: dict, save_dir: str | None) -> Task:
+    """An eval task as a run's Task. An output file goes under the save dir (or a temp folder), named for this run, so
+    runs never share one and nothing is written into the repo."""
+    out = None
+    if t.get("out"):
+        stamp = datetime.datetime.now().strftime("%H%M%S%f")
+        folder = Path(save_dir).expanduser() if save_dir else Path(tempfile.gettempdir()) / "parachute"
+        out = str(folder / datetime.date.today().isoformat() / f"{t['id']}-{stamp}-{Path(t['out']).name}")
+    return Task(goal=t["goal"], start=t.get("start"), hints=t.get("hints", ""), id=t["id"],
+                no_goto=t.get("check", {}).get("no_goto", False), read_only=t.get("read_only", True),
+                approve=list(t.get("approve", [])), gate=t.get("gate", False), files=list(t.get("files", [])), out=out)
+
+
+async def close_tab(cdp_url: str, tab: str):
+    """Close a tab a hand-off left open, so an eval leaves no tabs behind."""
+    from .cdp import CDP
+    cdp = await CDP.connect(cdp_url)
+    try:
+        await cdp.send("Target.closeTarget", {"targetId": tab})
+    finally:
+        await cdp.close()
 
 
 def load_tasks(path: str, only: str | None = None) -> list[dict]:
@@ -84,15 +136,15 @@ def run_evals(args, common) -> int:
     for _ in range(args.repeat):
         for t in tasks:
             for mode in modes:
-                task = Task(goal=t["goal"], start=t.get("start"), hints=t.get("hints", ""), id=t["id"],
-                            no_goto=t.get("check", {}).get("no_goto", False), read_only=t.get("read_only", True))
-                result = asyncio.run(run(task, **{**settings, "mode": mode}))
+                result = asyncio.run(run(task_of(t, settings.get("save_dir")), **{**settings, "mode": mode}))
+                if result.tab:
+                    asyncio.run(close_tab(settings["cdp_url"], result.tab))
                 passed, why = check(t.get("check", {}), result)
                 row = {**asdict(result), "passed": passed, "why": why, "at": datetime.datetime.now().isoformat(),
                        "overrides": {k: v for k, v in settings.items() if k not in RUN_ARGS and v is not None},
                        "api": settings["api"], "label": args.label}
                 row.pop("final_text")
-                no_machine_paths(row)
+                row = no_machine_paths(row)
                 with out.open("a") as f:
                     f.write(json.dumps(row) + "\n")
                 rows.append(row)

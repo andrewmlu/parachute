@@ -19,6 +19,14 @@ class FakeTab:
         self.target_id = "TAB12345678"
         self.clicks: list[str] = []
         self.typed: list[str] = []
+        self.keys: list[str] = []
+        self.uploads: list[tuple] = []
+        self.waited_for: list[str] = []
+        self.hovered: list[str] = []
+        self.scrolls: list[tuple] = []
+        self.armed: list[bool] = []          # whether a dialog answer was armed at each mouse click
+        self.form_button = ""
+        self.editable_focus = False         # the focus is in a text field or editable area with no form
         self.dom_clicks = 0
         self.deaf_once = False              # the next mouse click lands on nothing, as when the page shifts
 
@@ -43,7 +51,7 @@ class FakeTab:
         self.full_pages = getattr(self, "full_pages", 0) + full_page
         return b"\xff\xd8jpeg-" + self.page.encode() + (b"-full" if full_page else b"")
 
-    async def resolve(self, target, fields_only=False):
+    async def resolve(self, target, fields_only=False, anywhere=False):
         links = self.pages[self.page]
         if isinstance(target, int):
             return target
@@ -54,7 +62,9 @@ class FakeTab:
     async def point(self, i):
         name = self.pages[self.page][i]
         return {"x": 10 * i, "y": 5, "label": name, "hit": True, "goes": name in self.pages,
-                "tag": "INPUT" if name.startswith("Search") else "A", "editable": False}
+                "tag": "INPUT" if name.startswith(("Search", "Card", "Name", "Choose")) else "A", "editable": False,
+                "secret": "card-number" if name == "Card number" else "",
+                "type": "file" if name == "Choose File" else ""}
 
     async def dom_click(self, i):
         self.dom_clicks += 1
@@ -65,6 +75,7 @@ class FakeTab:
             self.nav_count += 1
 
     async def mouse_click(self, x, y):
+        self.armed.append(getattr(self, "accept_next", False))
         if self.deaf_once:
             self.deaf_once = False
             return
@@ -83,11 +94,30 @@ class FakeTab:
     async def focus_clear(self, i):
         pass
 
+    async def scroll(self, direction, x=None, y=None):
+        self.scrolls.append((direction, x))
+
+    async def hover(self, x, y):
+        self.hovered.append(self.pages[self.page][int(x // 10)])
+
+    async def wait_text(self, text, timeout=15):
+        self.waited_for.append(text)
+        return text.lower() in " ".join(self.pages[self.page]).lower()
+
+    async def finish_downloads(self, wait=5):
+        return getattr(self, "downloads", [])
+
+    async def upload(self, i, path):
+        self.uploads.append((self.pages[self.page][i], path))
+
     async def type_text(self, text):
         self.typed.append(text)
 
     async def key(self, name):
-        pass
+        self.keys.append(name)
+
+    async def pressed(self, i=None):
+        return {"label": self.form_button, "editable": self.editable_focus, "form": bool(self.form_button)}
 
     async def evaluate(self, expression, *args, **kw):
         return {"url": f"https://wiki.test/{self.page}", "title": self.page}
@@ -102,6 +132,7 @@ class ScriptedDecider:
 
     async def stream(self, instructions, parts, reply: Reply, **kw):
         self.prompts.append(parts[0])
+        self.instructions = instructions
         text = self.replies.pop(0)
         for i in range(0, len(text), 5):
             await asyncio.sleep(0)
@@ -115,9 +146,10 @@ PAGES = {"Pizza": ["Italy", "Cheese", "Search Wikipedia"], "Italy": ["Rome", "Le
          "Mona Lisa": ["Louvre"], "Cheese": ["Milk"]}
 
 
-def run(mode, replies, tmp_path=None, deaf_once=False, task=None, pages=PAGES, start="Pizza", **runner_args):
+def run(mode, replies, tmp_path=None, deaf_once=False, task=None, pages=PAGES, start="Pizza", form_button="",
+        **runner_args):
     tab = FakeTab(pages, start)
-    tab.deaf_once = deaf_once
+    tab.deaf_once, tab.form_button = deaf_once, form_button
     decider = ScriptedDecider(replies)
     rec = Recorder(tmp_path, "wiki", "run1", clock=iter(range(10**18, 10**18 + 10**6, 1000)).__next__) if tmp_path else None
     async def no_wait(seconds):
@@ -425,3 +457,302 @@ def test_plugins_can_clear_a_page_refuse_a_click_and_hand_off(monkeypatch, tmp_p
     assert result.status == "handoff" and result.reason == "reached Reviews: a person's step"
     assert result.handoff == {"page": "Reviews"} and Path(result.image).read_bytes().endswith(b"Reviews-full")
     assert [(k["title"], k["image"]) for k in result.key_pages] == [("Reviews", result.image)]
+
+
+CART = {"Item": ["Add to Cart", "Buy Now"], "Add to Cart": ["Add to Cart", "Buy Now"], "Buy Now": []}
+
+
+def test_an_approved_risky_click_goes_through_once_and_the_log_says_so(tmp_path):
+    replies = [json.dumps({"actions": [{"click": "Add to Cart"}]}), json.dumps({"actions": [{"click": "Add to Cart"}]}),
+               json.dumps({"actions": [{"done": "added once"}]})]
+    task = Task(goal="add it to the cart", approve=["add to cart"])
+    result, tab, decider, rec = run("fast", replies, tmp_path, task=task, pages=CART, start="Item")
+    assert tab.clicks == ["Add to Cart"] and result.done             # the second press was refused
+    assert 'approved by the caller, once each: "add to cart"' in decider.prompts[0]
+    assert "approved by the caller" not in decider.prompts[1]
+    assert "read-only: refused to click 'Add to Cart'" in decider.prompts[2]
+    [used] = [r for r in load(rec.path) if r.get("approved")]
+    assert used["approved"] == "add to cart" and used["label"] == "Add to Cart"
+
+
+def test_the_gate_stops_at_an_unapproved_risky_click_and_hands_it_to_the_caller():
+    reply = json.dumps({"actions": [{"click": "Add to Cart"}, {"click": "Buy Now"}, {"done": "bought"}]})
+    task = Task(goal="buy it", approve=["Add to Cart"], gate=True)
+    result, tab, decider, _ = run("fast", [reply], task=task, pages=CART, start="Item")
+    assert tab.clicks == ["Add to Cart"] and not result.done and result.status == "handoff"
+    assert result.handoff == {"confirm": {"label": "Buy Now", "url": "https://wiki.test/Add to Cart",
+                                          "tab": "TAB12345678", "step": 1}}
+    assert "--approve 'Buy Now'" in result.reason and "stopped for the caller's approval" in result.history[0]
+    assert result.usage["input"] == 1000                     # the reply the gate stopped is still counted
+    assert "stop the run until the caller approves" in decider.prompts[0]
+
+
+def test_an_approval_never_overrides_a_plugin_that_refuses_the_click(monkeypatch):
+    # A plugin's refusal (such as a shop's Place Your Order) is a person's own step, whatever the caller approved.
+    from parachute import plugins
+    monkeypatch.setattr(plugins, "load", lambda: [Plugin()])
+    replies = [json.dumps({"actions": [{"click": "Buy Now"}]}), json.dumps({"actions": [{"done": "ok"}]})]
+    result, tab, decider, _ = run("fast", replies, task=Task(goal="x", approve=["buy now"], gate=True), pages=SHOP,
+                                  start="Item")
+    assert tab.clicks == [] and "failed: refused by a plugin" in decider.prompts[1] and result.status == "done"
+
+
+def test_an_approval_must_match_the_whole_label():
+    replies = [json.dumps({"actions": [{"click": "Add to Cart"}]}), json.dumps({"actions": [{"done": "no"}]})]
+    _, tab, decider, _ = run("fast", replies, task=Task(goal="x", approve=["Add"]), pages=CART, start="Item")
+    assert tab.clicks == [] and "read-only: refused to click 'Add to Cart'" in decider.prompts[1]
+    _, tab, _, _ = run("fast", [json.dumps({"actions": [{"click": "Add to Cart"}, {"done": "ok"}]})],
+                       task=Task(goal="x", approve=["  add   TO cart "]), pages=CART, start="Item")
+    assert tab.clicks == ["Add to Cart"]
+
+
+def test_enter_that_would_submit_a_risky_form_is_held_to_the_same_rule():
+    # Pressing Enter in a field submits its form, a way round a refused "Place order" button.
+    pages = {"Checkout": ["Search orders", "Place order"]}
+    replies = [json.dumps({"actions": [{"type": "Search orders", "text": "x", "enter": True}]}),
+               json.dumps({"actions": [{"key": "Enter"}]}), json.dumps({"actions": [{"done": "ok"}]})]
+    _, tab, decider, _ = run("fast", replies, pages=pages, start="Checkout", form_button="Place order")
+    assert tab.keys == [] and tab.typed == ["x"]
+    assert "read-only: refused to press 'Place order'" in decider.prompts[1]
+    assert "read-only: refused to press 'Place order'" in decider.prompts[2]
+    _, tab, _, _ = run("fast", replies[:1] + replies[2:], pages=pages, start="Checkout", form_button="Search")
+    assert tab.keys == ["Enter"]
+
+
+def test_a_click_by_pixel_is_checked_by_the_label_under_it_even_when_the_run_may_act(monkeypatch):
+    from parachute import plugins
+    monkeypatch.setattr(plugins, "load", lambda: [Plugin()])
+    replies = [json.dumps({"actions": [{"click": [10, 5]}]}), json.dumps({"actions": [{"done": "x"}]})]
+    _, tab, decider, _ = run("basic", replies, task=Task(goal="x", read_only=False), pages=SHOP, start="Item")
+    assert tab.clicks == [] and "refused by a plugin" in decider.prompts[1]
+
+
+def test_an_approved_click_arms_one_dialog_answer_until_the_page_settles():
+    reply = json.dumps({"actions": [{"click": "Add to Cart"}, {"click": "Add to Cart"}, {"done": "ok"}]})
+    task = Task(goal="x", approve=["Add to Cart"], read_only=True)
+    _, tab, _, _ = run("fast", [reply, json.dumps({"actions": [{"done": "ok"}]})], task=task, pages=CART,
+                       start="Item")
+    assert tab.armed == [True] and not tab.accept_next and not tab.accept_dialogs   # disarmed after the settle
+    _, tab, _, _ = run("fast", [json.dumps({"actions": [{"done": "ok"}]})], task=Task(goal="x", read_only=False))
+    assert tab.accept_dialogs
+
+
+def test_the_model_never_types_into_a_secret_field():
+    replies = [json.dumps({"actions": [{"type": "Card number", "text": "4111 1111 1111 1111"}]}),
+               json.dumps({"actions": [{"type": "Name on card", "text": "A Person"}, {"done": "ok"}]})]
+    _, tab, decider, _ = run("fast", replies, task=Task(goal="pay", read_only=False),
+                             pages={"Pay": ["Card number", "Name on card"]}, start="Pay")
+    assert tab.typed == ["A Person"] and tab.clicks == ["Name on card"]     # the card field was never touched
+    assert "refused to type into a card-number field (Card number)" in decider.prompts[1]
+    assert "credential store" in decider.prompts[1]
+
+
+def test_a_click_on_a_file_input_is_refused_so_no_file_picker_opens():
+    replies = [json.dumps({"actions": [{"click": "Choose File"}]}), json.dumps({"actions": [{"done": "no"}]})]
+    _, tab, decider, _ = run("fast", replies, pages={"Upload": ["Choose File"]}, start="Upload")
+    assert tab.clicks == [] and "is a file input" in decider.prompts[1]
+
+
+def test_only_a_file_the_caller_allowed_is_uploaded(tmp_path):
+    allowed = tmp_path / "cv.pdf"
+    allowed.write_text("cv")
+    replies = [json.dumps({"actions": [{"upload": "Choose File", "file": "/etc/passwd"}]}),
+               json.dumps({"actions": [{"upload": "Choose File", "file": str(tmp_path / "." / "cv.pdf")},
+                                       {"upload": "Choose File"}, {"done": "ok"}]})]
+    _, tab, decider, _ = run("fast", replies, task=Task(goal="upload it", files=[str(allowed)]),
+                             pages={"Upload": ["Choose File"]}, start="Upload")
+    assert tab.uploads == [("Choose File", str(allowed.resolve()))] * 2     # by its path, or alone without one
+    assert "'/etc/passwd' is not a file the caller allowed" in decider.prompts[1]
+    assert f'Files you may upload: "{allowed.resolve()}"' in decider.prompts[0] and '{"upload"' in decider.instructions
+
+
+def test_upload_and_its_help_stay_out_of_a_task_without_files():
+    replies = [json.dumps({"actions": [{"upload": "Choose File", "file": "/tmp/x"}]}),
+               json.dumps({"actions": [{"done": "no"}]})]
+    _, tab, decider, _ = run("fast", replies, pages={"Upload": ["Choose File"]}, start="Upload")
+    assert tab.uploads == [] and "this task has no files to upload" in decider.prompts[1]
+    assert '"upload"' not in decider.instructions and "Files you may upload" not in decider.prompts[0]
+
+
+def test_read_all_shows_the_whole_page_for_one_turn():
+    pages = {"Orders": [f"order {k:03d} " + "x" * 50 for k in range(80)]}       # about 5,000 characters
+    replies = [json.dumps({"actions": [{"read": "all"}]}), json.dumps({"actions": [{"note": "all 80 seen"}]}),
+               json.dumps({"actions": [{"done": "80 orders"}]})]
+    _, _, decider, _ = run("fast", replies, pages=pages, start="Orders")
+    assert "order 079" not in decider.prompts[0] and "order 079" in decider.prompts[1]
+    assert "order 079" not in decider.prompts[2]                 # one turn only
+
+
+def test_the_result_lists_what_the_run_downloaded():
+    tab_downloads = [{"url": "https://a.test/r.pdf", "name": "r.pdf", "state": "completed", "path": "/d/r.pdf",
+                      "folder": "/d"}]
+    tab = FakeTab(PAGES, "Pizza")
+    tab.downloads = tab_downloads
+    runner = Runner(Task(goal="x"), ScriptedDecider([json.dumps({"actions": [{"done": "ok"}]})]), mode_settings("fast"),
+                    tab, None)
+    assert asyncio.run(runner.run()).downloads == tab_downloads
+
+
+def test_saved_items_go_to_the_callers_file_as_json_lines(tmp_path):
+    out = tmp_path / "rows" / "books.jsonl"
+    caps = []
+
+    class Capped(ScriptedDecider):
+        async def stream(self, instructions, parts, reply, max_output=None, **kw):
+            caps.append(max_output)
+            async for d in super().stream(instructions, parts, reply, **kw):
+                yield d
+    replies = [json.dumps({"actions": [{"save": {"title": "A", "price": 1}}, {"click": "Italy"}]}),
+               json.dumps({"actions": [{"save": [{"title": "B", "type": "hardcover"}, {"title": "C"}]},
+                                       {"save": "not an object"}]}),
+               json.dumps({"actions": [{"done": "3 books saved"}]})]
+    decider = Capped(replies)
+    async def no_wait(seconds):
+        await asyncio.sleep(0)
+    result = asyncio.run(Runner(Task(goal="save every book", out=str(out)), decider, mode_settings("fast"),
+                                FakeTab(PAGES, "Pizza"), None, sleep=no_wait).run())
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert rows == [{"title": "A", "price": 1}, {"title": "B", "type": "hardcover"}, {"title": "C"}]
+    assert result.saved == 3 and result.out == str(out.resolve()) and result.done and caps == [None, None, None]
+    assert '{"save"' in decider.instructions and "save" in decider.prompts[0].split("Current page")[0]
+    assert "save 1 item" in decider.prompts[1] and "save takes an object or a list of objects" in result.history[1]
+
+
+def test_save_stays_out_of_a_task_without_an_output_file():
+    replies = [json.dumps({"actions": [{"save": {"a": 1}}]}), json.dumps({"actions": [{"done": "no"}]})]
+    result, _, decider, _ = run("fast", replies)
+    assert '"save"' not in decider.instructions and "this task has no output file" in decider.prompts[1]
+    assert result.saved == 0 and result.out is None
+
+
+def test_a_page_seen_before_says_so_so_the_model_does_not_go_round_in_a_loop():
+    # On a shop's order list a run opened the same order's details three times, each time returning to the list, looking
+    # for a total the page does not show: nothing told it that it had been there.
+    pages = {"Orders": ["Order details"], "Order details": ["Return to orders"]}
+    pages["Return to orders"] = pages["Orders"]
+    replies = [json.dumps({"actions": [{"click": "Order details"}]}),
+               json.dumps({"actions": [{"click": "Return to orders"}]}),
+               json.dumps({"actions": [{"click": "Order details"}]}),
+               json.dumps({"actions": [{"done": "no total shown"}]})]
+    _, _, decider, _ = run("fast", replies, pages={**pages, "Return to orders": ["Order details"]}, start="Orders")
+    assert "you were here before" not in decider.prompts[1]
+    assert "Current page: Order details — https://wiki.test/Order details (you were here before, at step 2)" \
+        in decider.prompts[3]
+
+
+def test_wait_for_text_goes_on_when_it_shows_and_fails_the_plan_when_it_does_not():
+    slept = []
+    replies = [json.dumps({"actions": [{"wait": "rome"}, {"wait": "Atlantis"}, {"click": "Rome"}]}),
+               json.dumps({"actions": [{"wait": 2}, {"wait": "3"}, {"done": "ok"}]})]
+    tab = FakeTab(PAGES, "Italy")
+    decider = ScriptedDecider(replies)
+    async def sleep(seconds):
+        slept.append(seconds)
+    asyncio.run(Runner(Task(goal="x"), decider, mode_settings("fast"), tab, None, sleep=sleep).run())
+    assert tab.waited_for == ["rome", "Atlantis"] and tab.clicks == []      # the plan stopped at the missing text
+    assert "failed: 'Atlantis' did not appear within 15 s" in decider.prompts[1]
+    assert slept == [2.0, 3.0]                                             # numbers still wait seconds
+
+
+def test_hover_points_at_an_element_and_a_combo_with_enter_is_guarded_like_enter():
+    replies = [json.dumps({"actions": [{"hover": "Cheese"}, {"key": "Meta+Enter"}]}),
+               json.dumps({"actions": [{"key": "Control+A"}, {"done": "ok"}]})]
+    _, tab, decider, _ = run("fast", replies, form_button="Post")
+    assert tab.hovered == ["Cheese"] and tab.clicks == []
+    assert "read-only: refused to press 'Post'" in decider.prompts[1] and tab.keys == ["Control+A"]
+
+
+def test_scroll_at_an_element_scrolls_inside_it():
+    # A chat pane, a drawer or a slot picker scrolls on its own; a wheel at the middle of the page misses it.
+    reply = json.dumps({"actions": [{"scroll": "down", "at": "Cheese"}, {"scroll": "up"}, {"done": "ok"}]})
+    _, tab, _, _ = run("fast", [reply])
+    assert tab.scrolls == [("down", 10), ("up", None)]
+
+
+def test_an_item_saved_twice_is_written_once_and_the_history_says_so(tmp_path):
+    # On a shop's order list a run saved 7 orders, opened one, came back and saved 3 again: the history said "save 7
+    # items" but not which, so it could not tell. An exact repeat is now skipped, and the count says so.
+    out = tmp_path / "orders.jsonl"
+    a, b, c = {"date": "Dec 9", "total": "$65.18"}, {"date": "Dec 8", "total": "$74.29"}, {"total": "$1", "date": "Dec 7"}
+    replies = [json.dumps({"actions": [{"save": [a, b, c]}, {"click": "Italy"}]}),
+               json.dumps({"actions": [{"save": [{"total": "$74.29", "date": "Dec 8"}, c, {"date": "Dec 6"}]}]}),
+               json.dumps({"actions": [{"done": "4 saved"}]})]
+    result, _, decider, _ = run("fast", replies, task=Task(goal="save orders", out=str(out)))
+    assert [json.loads(line) for line in out.read_text().splitlines()] == [a, b, c, {"date": "Dec 6"}]
+    assert result.saved == 4
+    assert "save 3 items (3 saved so far)" in decider.prompts[1]
+    assert "save 1 item (2 already saved, skipped; 4 saved so far)" in decider.prompts[2]
+
+
+def test_a_run_that_saves_items_sees_the_whole_page_every_turn(tmp_path):
+    pages = {"Orders": [f"order {k:03d} " + "x" * 50 for k in range(80)]}       # about 5,000 characters
+    replies = [json.dumps({"actions": [{"done": "ok"}]})]
+    _, _, decider, _ = run("fast", replies, pages=pages, start="Orders", task=Task(goal="g", out=str(tmp_path / "o")))
+    assert "order 079" in decider.prompts[0] and "more characters below" not in decider.prompts[0]
+    assert "every item the page shows, in page order" in decider.prompts[0]
+
+
+def test_long_addresses_are_cut_short_in_what_the_model_reads_but_kept_whole_in_the_result():
+    # Checkout addresses can run to 1,500 characters, and each one was repeated in every later prompt.
+    long = "Review?" + "token=" + "x" * 600
+    pages = {"Cart": [long], long: ["Place"]}
+    replies = [json.dumps({"actions": [{"click": 0}]}), json.dumps({"actions": [{"find": "Place"}]}),
+               json.dumps({"actions": [{"done": "ok"}]})]
+    result, _, decider, _ = run("fast", replies, pages=pages, start="Cart")
+    cut = ("https://wiki.test/" + long)[:100] + "…"
+    assert f"→ {long} ({cut})" in decider.prompts[1] and f"Current page: {long} — {cut}" in decider.prompts[1]
+    assert all("https://wiki.test/" + long not in p for p in decider.prompts)
+    assert result.final_url == "https://wiki.test/" + long
+
+
+def test_an_upload_onto_a_control_goes_through_the_same_guard_as_a_click(tmp_path, monkeypatch):
+    # An upload onto something that is not a file input clicks it: an upload "into" Place your order was a click
+    # nothing checked.
+    from parachute import plugins
+    monkeypatch.setattr(plugins, "load", lambda: [Plugin()])
+    f = tmp_path / "cv.pdf"
+    f.write_text("cv")
+    pages = {"Shop": ["Place your order", "Buy Now", "Choose File"]}
+    replies = [json.dumps({"actions": [{"upload": "Place your order"}]}), json.dumps({"actions": [{"upload": "Buy Now"}]}),
+               json.dumps({"actions": [{"upload": "Choose File"}, {"done": "ok"}]})]
+    _, tab, decider, _ = run("fast", replies, pages=pages, start="Shop", task=Task(goal="x", files=[str(f)]))
+    assert tab.uploads == [("Choose File", str(f.resolve()))]
+    assert "read-only: refused to click 'Place your order'" in decider.prompts[1]
+    assert "refused by a plugin" in decider.prompts[2]
+
+
+def test_control_or_meta_enter_in_a_field_with_no_form_is_held_to_the_rule_for_sending():
+    # A post box or a support chat sends on Meta+Enter with no form and no button to read.
+    replies = [json.dumps({"actions": [{"key": "Meta+Enter"}]}), json.dumps({"actions": [{"key": "Control+Enter"}]}),
+               json.dumps({"actions": [{"key": "Enter"}, {"done": "ok"}]})]
+    tab = FakeTab(PAGES, "Pizza")
+    tab.editable_focus = True
+    decider = ScriptedDecider(replies)
+    async def no_wait(seconds):
+        await asyncio.sleep(0)
+    asyncio.run(Runner(Task(goal="x", approve=["control+enter"]), decider, mode_settings("fast"), tab, None,
+                       sleep=no_wait).run())
+    assert "read-only: refused to press 'Meta+Enter'" in decider.prompts[1]
+    assert tab.keys == ["Control+Enter", "Enter"]        # approved by name; a plain Enter is no send here
+
+
+def test_the_read_after_a_run_ends_runs_no_plugin_so_its_outcome_stands(monkeypatch):
+    # A plugin that hands off on the last page turned a finished run into a hand-off, or replaced a gate's confirm.
+    from parachute import plugins
+    plugin = Plugin(handoff_on="Italy")
+    plugin.cleared = True
+    monkeypatch.setattr(plugins, "load", lambda: [plugin])
+    result, *_ = run("fast", [json.dumps({"actions": [{"click": "Italy"}, {"done": "reached Italy"}]})])
+    assert result.status == "done" and result.answer == "reached Italy" and result.handoff is None
+    gated, *_ = run("fast", [json.dumps({"actions": [{"click": "Italy"}, {"click": "Delete"}]})],
+                    task=Task(goal="x", gate=True), pages={"Item": ["Italy"], "Italy": ["Delete"]}, start="Item")
+    assert gated.status == "handoff" and gated.handoff == {"confirm": {"label": "Delete", "step": 1,
+                                                                       "tab": "TAB12345678", "url": "https://wiki.test/Italy"}}
+
+
+def test_a_resumed_run_counts_the_items_already_in_its_file(tmp_path):
+    out = tmp_path / "rows.jsonl"
+    out.write_text('{"n": 1}\n{"n": 2}\n')
+    replies = [json.dumps({"actions": [{"save": [{"n": 2}, {"n": 3}]}]}), json.dumps({"actions": [{"done": "ok"}]})]
+    result, _, decider, _ = run("fast", replies, task=Task(goal="g", out=str(out)))
+    assert result.saved == 3 and "save 1 item (1 already saved, skipped; 3 saved so far)" in decider.prompts[1]

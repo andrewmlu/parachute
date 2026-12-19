@@ -9,6 +9,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field, replace
 from importlib.resources import files
+from pathlib import Path
 
 from . import actions as A
 from . import plugins
@@ -45,6 +46,10 @@ class Task:
     id: str = "task"
     no_goto: bool = False
     read_only: bool = True           # refuse clicks on controls that buy, send, post, delete or sign in
+    approve: list[str] = field(default_factory=list)   # risky clicks the caller allows, each once (label match)
+    gate: bool = False               # an unapproved risky click stops the run for the caller instead of being refused
+    files: list[str] = field(default_factory=list)     # files the run may upload, and no others
+    out: str | None = None           # a JSON-lines file the save action appends items to
 
 
 # What a read-only run never clicks. Matching the label is crude on purpose: a refused harmless link costs a step,
@@ -52,6 +57,9 @@ class Task:
 RISKY = re.compile(r"\b(buy|add to (cart|basket|bag|list|registry|wish ?list)|place (your )?order|check ?out|proceed to"
                    r"|purchase|pay|subscribe|send|post|publish|tweet|reply|delete|remove|follow|like|sign ?(in|up)"
                    r"|log ?in|register|confirm|1-click|one-click)\b", re.I)
+
+# The model never types a secret: a password, card number, CVC, card expiry or one-time code.
+SECRET = "refused to type into a {kind} field ({label}): the caller's credential store fills it, not the model"
 
 
 @dataclass
@@ -81,14 +89,31 @@ class Result:
     handoff: dict | None = None      # what the plugin that handed off says the page shows
     pages: list[dict] = field(default_factory=list)      # each page read: step, title, url, image and text paths
     key_pages: list[dict] = field(default_factory=list)  # the pages that hold what was asked for, and why
+    downloads: list[dict] = field(default_factory=list)  # files the run downloaded: url, name, state, path, folder
+    out: str | None = None           # the file saved items went to
+    saved: int = 0                   # how many items the run saved there
     history: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     timeline: list[dict] = field(default_factory=list)
 
 
+def allowed(task: Task) -> list[str]:
+    """The files a run may upload, as absolute paths."""
+    return [str(Path(f).expanduser().resolve()) for f in task.files]
+
+
+def short_url(url: str, limit: int = 100) -> str:
+    """An address as the model reads it: a checkout's can run to 1,500 characters and would be repeated in every later
+    prompt, and its start names the page. Results and logs keep it whole."""
+    return url if len(url) <= limit else url[:limit] + "…"
+
+
 def page_name(obs: Observation) -> str:
     """How a page is named in the history and in find results: the title alone can't tell apart pages that share one."""
-    return f"{obs.title} ({obs.url})" if obs.title else obs.url
+    return f"{obs.title} ({short_url(obs.url)})" if obs.title else short_url(obs.url)
+
+
+READ_ALL = 20000          # characters of page text a {"read": "all"} shows on the next turn
 
 
 def page_window(obs: Observation, budget: int | None) -> str:
@@ -96,12 +121,17 @@ def page_window(obs: Observation, budget: int | None) -> str:
     text = obs.text
     if not budget or len(text) <= budget:
         return text
-    in_view = [e["at"] for e in obs.elements if e.get("inView")]
-    anchor = in_view[0] if in_view and obs.scroll.get("y", 0) > 0 else 0
+    anchor, y = 0, obs.scroll.get("y", 0)
+    if y > 0:
+        # Where the scroll position puts the viewport in the text. A fixed header or sidebar is always in view and
+        # sits at the start of the text, so the in-view element nearest that guess is what is on screen.
+        guess = len(text) * y / max(obs.scroll.get("height", 0), 1)
+        in_view = [e["at"] for e in obs.elements if e.get("inView")]
+        anchor = min(in_view, key=lambda at: abs(at - guess)) if in_view else int(guess)
     start = max(0, min(anchor - budget // 5, len(text) - budget))
     end = start + budget
     head = f"…({start} characters above)\n" if start else ""
-    tail = (f"\n…({len(text) - end} more characters below: find, scroll, or click by visible text)"
+    tail = (f"\n…({len(text) - end} more characters below: read all, find, scroll, or click by visible text)"
             if end < len(text) else "")
     return head + text[start:end] + tail
 
@@ -123,22 +153,35 @@ def find_in(text: str, phrase: str, limit: int = 6, around: int = 160) -> str:
 
 
 def prompt(task: Task, history: list[str], obs: Observation, settings: dict, notes: list[str] = (),
-           found: list[str] = (), closing: str = "") -> str:
+           found: list[str] = (), closing: str = "", seen: list[int] = ()) -> str:
     lines = [f"Task: {task.goal}"]
     if task.hints:
         lines.append(f"Hints: {task.hints}")
     if task.no_goto:
         lines.append("Rule: do not use goto; reach pages by clicking.")
-    if task.read_only:
-        lines.append("Rule: read only. Never buy, add to a cart or list, send, post, delete or sign in; "
-                     "such clicks are refused.")
+    approved = ", ".join(json.dumps(a, ensure_ascii=False) for a in task.approve)
+    if task.read_only and task.gate:
+        lines.append("Rule: clicks that buy, add to a cart or list, send, post, delete or sign in stop the run until "
+                     "the caller approves them, so make one only when the task needs it."
+                     + (f" Approved by the caller, once each: {approved}." if approved else ""))
+    elif task.read_only:
+        lines.append("Rule: read only. Never buy, add to a cart or list, send, post, delete or sign in; such clicks "
+                     + (f"are refused, except these, approved by the caller, once each: {approved}." if approved
+                        else "are refused."))
+    if task.files:
+        lines.append("Files you may upload: " + ", ".join(json.dumps(f, ensure_ascii=False) for f in allowed(task)))
+    if task.out:
+        lines.append("Save every item the page shows, in page order, with save, before leaving the page; an item "
+                     "saved again is skipped. They go to the caller's file, so done only needs a short summary.")
+    if history:            # before the notes: the steps only grow, so the prompt's start stays cacheable
+        lines.append("Steps so far:\n" + "\n".join(history))
     if notes:
         lines.append("Your notes:\n" + "\n".join(f"- {n}" for n in notes))
-    if history:
-        lines.append("Steps so far:\n" + "\n".join(history))
-    where = f"Current page: {obs.title} — {obs.url}"
+    where = f"Current page: {obs.title} — {short_url(obs.url)}"
     if obs.scroll.get("height", 0) > obs.scroll.get("viewport", 0) * 1.2:
         where += f" (scrolled to {obs.scroll['y']} of {obs.scroll['height']} px)"
+    if seen:               # a page shows the same on a second visit: what it lacked then, it lacks now
+        where += f" (you were here before, at step{'s' * (len(seen) > 1)} {', '.join(map(str, seen))})"
     lines.append(where)
     if settings["read"] == "text":
         lines.append(page_window(obs, settings.get("text_budget")))
@@ -170,8 +213,10 @@ class Runner:
         self.answer: str | None = None
         self.done = False
         self.want_image = False
+        self.read_all = False       # the model asked for the whole page text on its next turn
         self.uncapped = False       # the last reply hit the reply-length limit, so this one has none
         self.found: list[str] = []                    # find results, shown on the next turn
+        self.visits: dict[str, list[int]] = {}        # each page's address (no #part): the steps that read it
         self.plugins = plugins.load()
         self.url = ""
         self.actions_run = 0
@@ -182,6 +227,12 @@ class Runner:
         self.key_pages: list[dict] = []
         self.cache_key = f"parachute-{uuid.uuid4().hex[:12]}"
         self.pending: list[asyncio.Future] = []
+        self.confirm: dict | None = None              # the risky click the gate stopped at, for the caller
+        self.out = Path(task.out).expanduser().resolve() if task.out else None
+        # Every item in the output file, to skip exact repeats; a resumed run's file already holds some.
+        self.saved_keys = {self.item_key(line) for line in self.out.read_text().splitlines() if line.strip()} \
+            if self.out and self.out.is_file() else set()
+        self.saved = len(self.saved_keys)             # items in the file, this run's and any before it
 
     def mark(self, kind: str, **info):
         self.timeline.append({"t": round(time.perf_counter() - self.t0, 3), "kind": kind, **info})
@@ -220,20 +271,19 @@ class Runner:
                 if isinstance(target, list):
                     scale = self.s.get("image_scale") or 1.0
                     x, y = target[0] / scale, target[1] / scale
-                    if self.task.read_only:
-                        info["label"] = await self.tab.label_at(x, y)
+                    info["label"] = await self.tab.label_at(x, y)    # for the guard and the plugins alike
                 else:
                     i = await self.tab.resolve(target)
                     p = await self.tab.point(i)
+                    if p.get("tag") == "INPUT" and p.get("type") == "file":
+                        raise ActionError(f"element {i} ({p['label']}) is a file input: " +
+                                          ("give it a file with upload" if self.task.files else
+                                           "this task has no files to upload"))
                     x, y, info["label"] = p["x"], p["y"], p["label"]
                     info.update(w=round(p.get("w", 0)), h=round(p.get("h", 0)))   # the element's box, for replays
                     if p.get("moved") and self.rec:   # the page scrolled to it: keep a frame that shows where it is
                         await self.frame_after(step)
-                if self.task.read_only and RISKY.search(info.get("label") or ""):
-                    raise ActionError(f"read-only: refused to click {info['label']!r}")
-                for plugin in self.plugins:
-                    if hasattr(plugin, "before_click") and (no := plugin.before_click(info.get("label") or "", self.url)):
-                        raise ActionError(no)
+                await self.guard(info.get("label") or "", "click", step, info)
                 info.update(x=round(x), y=round(y))
                 if isinstance(target, list) or p.get("hit", True):
                     before = self.tab.nav_count
@@ -252,22 +302,45 @@ class Runner:
                     p = await self.tab.point(i)
                     if p.get("tag") not in ("INPUT", "TEXTAREA", "SELECT") and not p.get("editable"):
                         raise ActionError(f"element {i} ({p['label']}) is not a text field")
+                    if p.get("secret"):
+                        raise ActionError(SECRET.format(kind=p["secret"], label=p["label"]))
                     info.update(x=round(p["x"]), y=round(p["y"]), label=p["label"])
                     await self.tab.mouse_click(p["x"], p["y"])
                     await self.tab.focus_clear(i)
                 else:
+                    if kind := await self.tab.focused_secret():
+                        raise ActionError(SECRET.format(kind=kind, label="the focused field"))
                     await self.tab.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "a", "code": "KeyA",
                                                                    "commands": ["selectAll"]})
                 await self.tab.type_text(str(a.get("text", "")))
                 if a.get("enter"):
+                    await self.guard_key(None if target == "focused" else i, "Enter", step, info)
                     await self.tab.key("Enter")
+            elif v == "upload":
+                path = self.upload_path(a.get("file"))
+                i = await self.tab.resolve(target)
+                info["label"] = (await self.tab.point(i))["label"]
+                await self.guard(info["label"], "click", step, info)   # a control that is no file input is clicked
+                await self.tab.upload(i, path)
             elif v == "select":
                 i = await self.tab.resolve(target, fields_only=not isinstance(target, int))
                 p = await self.tab.point(i)
                 info.update(x=round(p["x"]), y=round(p["y"]), label=p["label"])
                 await self.tab.select(i, str(a.get("option", "")))
             elif v == "key":
+                if str(target).rpartition("+")[2] in ("Enter", "Space", " "):   # Meta+Enter posts in many apps
+                    await self.guard_key(None, str(target), step, info)
                 await self.tab.key(str(target))
+            elif v == "hover":
+                i = await self.tab.resolve(target, anywhere=True)     # a picture is hovered, though not numbered
+                p = await self.tab.point(i)
+                info.update(x=round(p["x"]), y=round(p["y"]), label=p["label"])
+                await self.tab.hover(p["x"], p["y"])
+            elif v == "scroll" and a.get("at") is not None:      # inside a box that scrolls on its own
+                i = await self.tab.resolve(a["at"], anywhere=True)
+                p = await self.tab.point(i)
+                info.update(x=round(p["x"]), y=round(p["y"]), label=p["label"])
+                await self.tab.scroll(str(target), p["x"], p["y"])
             elif v == "scroll":
                 await self.tab.scroll(str(target))
             elif v == "goto":
@@ -278,10 +351,35 @@ class Runner:
                     raise ActionError("there is no earlier page in this run")
                 await self.tab.send("Runtime.evaluate", {"expression": "history.back()"})
             elif v == "wait":
-                await self.sleep(min(float(target or 1), 5))
+                try:
+                    seconds = float(target or 1)
+                except (TypeError, ValueError):            # a text to wait for, not a number of seconds
+                    if not await self.tab.wait_text(str(target)):
+                        raise ActionError(f"{str(target)!r} did not appear within 15 s") from None
+                else:
+                    await self.sleep(min(seconds, 5))
             elif v == "look":
                 self.want_image = True
                 return info
+            elif v == "read":
+                self.read_all = True
+                return info
+            elif v == "save":
+                rows = target if isinstance(target, list) else [target]
+                if not self.out:
+                    raise ActionError("this task has no output file")
+                if not rows or not all(isinstance(r, dict) for r in rows):
+                    raise ActionError("save takes an object or a list of objects")
+                new = []
+                for r in rows:                # an exact repeat, as when a page is read again, is skipped
+                    if (key := self.item_key(r)) not in self.saved_keys:
+                        self.saved_keys.add(key)
+                        new.append(r)
+                self.out.parent.mkdir(parents=True, exist_ok=True)
+                with self.out.open("a") as f:
+                    f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in new))
+                self.saved += len(new)
+                info.update(saved=len(new), repeats=len(rows) - len(new), total=self.saved)
             elif v == "keep":
                 here = await self.tab.observe()
                 await self.save_frame(here, step, "keep", None, None, full_page=True)
@@ -292,7 +390,7 @@ class Runner:
                 self.found.append(f"On {page_name(page)}: " + find_in(page.text, str(target)))
                 key = str(target).strip()
                 i = page.text.lower().find(key.lower()) if key else -1   # the first hit stays in the history
-                info.update(page=page.url, kept=" ".join(page.text[max(0, i - 40):i + len(key) + 80].split())
+                info.update(page=short_url(page.url), kept=" ".join(page.text[max(0, i - 40):i + len(key) + 80].split())
                             if i >= 0 else None)
                 info["label"] = self.found[-1].split(":")[1].strip()
         except (ActionError, CDPError) as e:
@@ -301,14 +399,73 @@ class Runner:
         if self.rec:
             self.rec.event("action", step=step, **info)
         self.mark("action", step=step, action=A.describe(a, info))
-        if v in ("click", "key", "select", "back", "scroll") or (v == "type" and a.get("enter")):
+        if v in ("click", "key", "select", "back", "scroll", "upload", "hover") or (v == "type" and a.get("enter")):
             if self.s["wait"] == "fixed":
                 await self.sleep(self.s.get("fixed_wait_ms", 1000) / 1000)
             else:
                 await self.tab.settle(quiet_ms=self.s.get("quiet_ms", 150))
+        self.tab.accept_next = False
         if self.rec:                          # what the action led to, kept off the critical path
             self.pending.append(asyncio.ensure_future(self.frame_after(step)))
         return info
+
+    async def guard(self, label: str, doing: str, step: int, info: dict, risky: bool = False):
+        """Let a risky step through only as the caller allows: a plugin's refusal always stands; a read-only run
+        refuses a risky label unless an approval names it, or with the gate stops for the caller to decide."""
+        for plugin in self.plugins:
+            if hasattr(plugin, "before_click") and (no := plugin.before_click(label, self.url)):
+                raise ActionError(no)
+        if not (self.task.read_only and (risky or RISKY.search(label))):
+            return
+        if approved := self.use_approval(label):
+            info["approved"] = approved
+            self.tab.accept_next = True      # the one confirm this step raises is answered OK (until the settle)
+        elif self.task.gate:                  # the caller decides; the model never approves its own step
+            here = await self.tab.evaluate("({url: location.href, title: document.title})") or {}
+            self.confirm = {"label": label, "url": here.get("url", self.url), "tab": self.tab.target_id, "step": step}
+            raise ActionError(f"stopped for the caller's approval to {doing} {label!r}")
+        else:
+            raise ActionError(f"read-only: refused to {doing} {label!r}")
+
+    async def guard_key(self, i: int | None, key: str, step: int, info: dict):
+        """Enter (or Space) presses the focused button or link, and in a field it submits the form: held to the same
+        rule as a click on that button. Control or Meta+Enter in a field with no form sends in many apps (a post box,
+        a chat), with no button to read, so it is held to the rule as a send, approved by the key's name."""
+        pressed = await self.tab.pressed(i)
+        mods = key.rpartition("+")[0].lower()
+        if pressed.get("label"):
+            await self.guard(pressed["label"], "press", step, info)
+        elif pressed.get("editable") and not pressed.get("form") and any(m in mods for m in ("control", "ctrl",
+                                                                                               "meta", "cmd", "command")):
+            await self.guard(key, "press", step, info, risky=True)
+
+    def upload_path(self, given) -> str:
+        """The allowed file an upload names (by any path to it), or the only one when it names none."""
+        ok = allowed(self.task)
+        if not ok:
+            raise ActionError("this task has no files to upload")
+        if not given and len(ok) == 1:
+            return ok[0]
+        if given and (path := str(Path(str(given)).expanduser().resolve())) in ok:
+            return path
+        raise ActionError(f"{given!r} is not a file the caller allowed")
+
+    @staticmethod
+    def item_key(item) -> str:
+        """One saved item, the same whatever the order of its fields (a line of the file, or an object)."""
+        try:
+            return json.dumps(json.loads(item) if isinstance(item, str) else item, sort_keys=True, ensure_ascii=False)
+        except ValueError:
+            return item
+
+    def use_approval(self, label: str) -> str | None:
+        """The caller's approval that names this label (case and spacing aside), used up as it is."""
+        norm = lambda t: " ".join(str(t).split()).lower()  # noqa: E731
+        for k, text in enumerate(self.task.approve):
+            if norm(text) and norm(text) == norm(label):
+                self.task = replace(self.task, approve=self.task.approve[:k] + self.task.approve[k + 1:])
+                return text
+        return None
 
     async def frame_after(self, step: int):
         ts = time.time_ns()
@@ -334,8 +491,13 @@ class Runner:
         s = self.s
         image_needed = s["image"] == "always" or self.want_image or (s["image"] == "auto" and len(obs.text) < 200)
         self.want_image = False
+        if (self.read_all or self.out) and s.get("text_budget"):   # saving items needs all of them in view
+            s = {**s, "text_budget": max(s["text_budget"], READ_ALL)}
+        self.read_all = False
         frame_shot = asyncio.ensure_future(self.tab.screenshot(scale=1.0))
-        parts: list = [prompt(self.task, self.history, obs, s, self.notes, self.found, self.closing(n))]
+        visits = self.visits.setdefault(obs.url.split("#")[0], [])
+        parts: list = [prompt(self.task, self.history, obs, s, self.notes, self.found, self.closing(n), visits)]
+        visits.append(n)
         self.found = []
         if image_needed:
             scale = s.get("image_scale") or 1.0
@@ -367,11 +529,12 @@ class Runner:
             r = await self.act(a, n, page_nav)
             results.append(r)
             # A broken plan needs a fresh look; stale actions after a page load just drop out (a later done counts).
-            return bool(r.get("error")) and s["batch"] == "chain"
+            return bool(self.confirm) or (bool(r.get("error")) and s["batch"] == "chain")
 
         self.mark("decide", step=n, image=image_needed, prompt_chars=len(parts[0]))
-        cap = None if self.uncapped else s.get("max_output")
-        stream = self.decider.stream(A.instructions(s["read"], s["batch"]), parts, reply, effort=s.get("effort"),
+        cap = None if self.uncapped or self.out else s.get("max_output")   # saving many items needs long replies
+        extra = ("upload",) * bool(self.task.files) + ("save",) * bool(self.out)
+        stream = self.decider.stream(A.instructions(s["read"], s["batch"], extra), parts, reply, effort=s.get("effort"),
                                      tier=s.get("tier"), cache_key=self.cache_key, max_output=cap)
         async for delta in stream:
             for a in parser.feed(delta):
@@ -428,6 +591,8 @@ class Runner:
             await self.tab.goto(self.task.start)
             await self.tab.settle(quiet_ms=self.s.get("quiet_ms", 150))
         self.mark("start")
+        self.tab.accept_dialogs = not self.task.read_only
+        self.tab.file_inputs = bool(self.task.files)
         self.first_entry = await self.tab.history_index()     # back never leaves the run's first page
         first = len(self.history) + 1
         self.last_step = first + self.max_steps - 1
@@ -443,11 +608,19 @@ class Runner:
                 break
             obs = await self.observe(arrow=n > first)
             await self.step(n, obs)
+            if self.confirm:
+                label = self.confirm["label"]
+                self.stopped = ("handoff", f"the next step clicks {label!r}, which needs the caller's approval: run "
+                                           f"parachute resume with this run's id and --approve {label!r}")
+                self.handoff = {"confirm": self.confirm}
+                break
             if self.done or self.failed:
                 break
         else:
             self.stopped = ("max_steps", f"used all {self.max_steps} steps without finishing")
-        return await self.observe(arrow=True)
+        # Where it ended, for the history; no plugin acts on it, since no step follows and a plugin's hand-off here
+        # would replace the outcome (a done, or a gate's confirm).
+        return await self.observe(arrow=True, plugins=False)
 
     def read_inbox(self) -> bool:
         """Take in steers (shown with the task from the next step on) and stops. True means stop now."""
@@ -462,13 +635,13 @@ class Runner:
                 self.history.append(f"(steered: {said})")
         return False
 
-    async def observe(self, arrow: bool) -> Observation:
+    async def observe(self, arrow: bool, plugins: bool = True) -> Observation:
         """Read the page, note where the last step led, and report progress (for a run that may be resumed)."""
         obs = await self.tab.observe()
         if arrow and self.history:
             self.history[-1] += f" → {page_name(obs)}"
         self.report(obs)               # before the plugins, so a run they hand off still says where it got to
-        for plugin in self.plugins:
+        for plugin in self.plugins if plugins else ():
             if hasattr(plugin, "on_page") and (said := await plugin.on_page(self.tab, obs)):
                 self.notes.append(said)
                 obs = await self.tab.observe()
@@ -511,6 +684,12 @@ class Runner:
                                                            full_page=True), 10) or {}
         except Exception:  # the page can't be read; the result still reports
             pass
+        try:
+            downloads = await self.tab.finish_downloads()
+        except Exception:  # the result still reports, without them
+            downloads = []
+        if self.rec and downloads:
+            self.rec.event("downloads", downloads=downloads)
         if self.stopped and self.stopped[0] == "handoff" and final and self.pages:
             self.key_pages.append({**self.pages[-1], "why": self.stopped[1]})   # the page the plugin stopped on
         if error:
@@ -524,7 +703,8 @@ class Runner:
         wall = time.perf_counter() - self.t0
         folder = self.rec.dir if self.rec else None
         image = final.get("image") or final.get("image_same_as")
-        return Result(handoff=getattr(self, "handoff", None), pages=self.pages, key_pages=self.key_pages, image=str(folder / image) if folder and image else None,
+        return Result(handoff=getattr(self, "handoff", None), pages=self.pages, downloads=downloads, saved=self.saved,
+                      out=str(self.out) if self.out else None, key_pages=self.key_pages, image=str(folder / image) if folder and image else None,
                       page_text=str(folder / final["text_file"]) if folder and final.get("text_file") else None,
                       task=self.task.id, mode=self.s["name"], model=self.decider.model, done=self.done,
                       answer=self.answer, final_url=obs.url if obs else "", final_text=obs.text if obs else "",
@@ -554,7 +734,7 @@ async def run(task: Task, mode: str = "fast", api: str = "codex", model: str = "
     rec = Recorder(save_dir, task.id, run_id) if save_dir else None
     if rec:
         rec.event("start", goal=task.goal, start=task.start, mode=settings, model=model, api=api,
-                  viewport=[width, height])
+                  viewport=[width, height], approve=task.approve, gate=task.gate)
     try:
         result = await Runner(task, decider, settings, tab, rec, max_steps, log, timeout_s=timeout_s,
                               max_cost=max_cost, history=history, notes=notes, progress=progress, inbox=inbox).run()

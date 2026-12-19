@@ -68,7 +68,8 @@ def read_tasks(args) -> list[dict]:
         print("parachute: give a goal or --task FILE", file=sys.stderr)
         raise SystemExit(2)
     flags = {"start": args.start, "hints": args.hints, "id": args.id if args.id != "task" else None,
-             "no_goto": args.no_goto or None, "read_only": args.read_only}
+             "no_goto": args.no_goto or None, "read_only": args.read_only, "approve": args.approve,
+             "gate": args.gate or None, "files": args.file, "out": args.out}
     return [{"id": f"task{i + 1}" if len(tasks) > 1 else "task", **t, **{k: v for k, v in flags.items() if v is not None}}
             for i, t in enumerate(tasks)]
 
@@ -90,16 +91,26 @@ def show(out: dict, as_json: bool):
 
 async def run_all(tasks: list[dict], opts: dict, parallel: int, log, timeline: bool, as_json: bool) -> list[str]:
     """Run tasks at once, each in its own tab over one connection, printing each result as it finishes."""
+    import os
+
     from .cdp import CDP
-    from .jobs import result_dict, task_from
+    from .jobs import record, result_dict, task_from, write_json
     gate = asyncio.Semaphore(max(1, parallel))
     cdp = await CDP.connect(opts["cdp_url"])
 
     async def one(t: dict) -> str:
         async with gate:
             tag = (lambda m: log(f"[{t['id']}] {m}")) if log else None
-            result = await run(task_from(t), log=tag, cdp=cdp, **opts)
-        show(result_dict(result, timeline), as_json)
+            # The same folder start keeps, so a run that hands off can be resumed, waited for or looked at by id.
+            run_id, d, lock = record(t, opts)
+            try:
+                result = await run(task_from(t), log=tag, cdp=cdp, progress=lambda p: write_json(d / "progress.json", p),
+                                   **opts)
+                out = {"id": run_id, **result_dict(result, timeline)}
+                write_json(d / "result.json", {**out, "resumed_from": None})
+            finally:
+                os.close(lock)
+        show(out, as_json)
         return result.status
     try:
         return await asyncio.gather(*(one(t) for t in tasks))
@@ -191,7 +202,7 @@ def cmd_resume(args) -> int:
     from . import jobs
     extra = {k: v for k, v in {"timeout_s": args.timeout, "max_cost": args.max_cost,
                                 "max_steps": args.max_steps}.items() if v is not None}
-    print(json.dumps(jobs.resume(args.run, extra)))
+    print(json.dumps(jobs.resume(args.run, extra, approve=args.approve)))
     return 0
 
 
@@ -280,7 +291,7 @@ def parser() -> argparse.ArgumentParser:
     def task_args(r):
         r.add_argument("goal", nargs="?", help="what to do, in plain words")
         r.add_argument("--task", metavar="FILE", help="task(s) as JSON instead: an object, an array or one per line "
-                       "(keys goal, start, hints, id, no_goto, read_only); '-' reads stdin")
+                       "(keys goal, start, hints, id, no_goto, read_only, approve, gate, files, out); '-' reads stdin")
         r.add_argument("--start", help="URL to open first")
         r.add_argument("--hints", help="tips for the model")
         r.add_argument("--id", default="task", help="label for the saved log")
@@ -288,6 +299,14 @@ def parser() -> argparse.ArgumentParser:
         r.add_argument("--read-only", action=argparse.BooleanOptionalAction, default=None,
                        help="refuse clicks on controls labelled buy, add to cart, pay, send, post, delete, follow or "
                        "sign in (on by default; --no-read-only lets the run press them)")
+        r.add_argument("--approve", action="append", metavar="TEXT", help="let the run click one control this "
+                       "read-only run would refuse, once, by its exact label (repeat the flag for more)")
+        r.add_argument("--gate", action="store_true", help="at a risky click not approved, stop with status handoff "
+                       "(handoff.confirm says what and where) instead of refusing it; resume ID --approve TEXT goes on")
+        r.add_argument("--file", action="append", metavar="PATH", help="a file the run may upload (repeatable); "
+                       "it can upload no other")
+        r.add_argument("--out", metavar="FILE", help="a JSON-lines file for the items the run saves, for more than fit "
+                       "in the answer (the result says how many: saved)")
         r.add_argument("--timeout", type=float, help="stop after this many seconds (status timeout)")
         r.add_argument("--max-cost", type=float, help="stop before a step once this many API-equivalent dollars "
                        "are spent (status over_budget)")
@@ -296,7 +315,7 @@ def parser() -> argparse.ArgumentParser:
         add_model_args(r)
 
     exits = ("Exit codes: 0 done; 1 failed or out of steps; 2 bad arguments; 3 timeout, over budget or stopped; "
-             "4 error; 5 still running (wait); 6 handed off by a plugin for a person or another agent.")
+             "4 error; 5 still running (wait); 6 handed off by a plugin or the gate for a person or another agent.")
     r = sub.add_parser("run", help="do one or more tasks now, each in a new background tab", epilog=exits)
     task_args(r)
     r.add_argument("--parallel", type=int, default=4, help="tasks run at once, with several tasks (default 4)")
@@ -324,6 +343,8 @@ def parser() -> argparse.ArgumentParser:
         if name == "resume":
             c.add_argument("--max-cost", type=float)
             c.add_argument("--max-steps", type=int)
+            c.add_argument("--approve", action="append", metavar="TEXT", help="approve a risky click by its label, "
+                           "such as the one a gate stopped at (repeatable)")
         if name == "status":
             c.add_argument("--json", action="store_true", help="print JSON instead of text")
             c.add_argument("-f", "--follow", action="store_true", help="keep printing as the run moves, until it ends")
