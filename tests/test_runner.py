@@ -47,8 +47,9 @@ class FakeTab:
                            elements=[{"i": i, "at": 0, "inView": True} for i in range(len(links))],
                            scroll={"y": 0, "height": 800, "viewport": 800}, ts_ns=1, read_ms=0.1)
 
-    async def screenshot(self, scale=1.0, full_page=False):
+    async def screenshot(self, scale=1.0, full_page=False, timeout=5):
         self.full_pages = getattr(self, "full_pages", 0) + full_page
+        self.shot_limits = [*getattr(self, "shot_limits", []), (full_page, scale, timeout)]
         return b"\xff\xd8jpeg-" + self.page.encode() + (b"-full" if full_page else b"")
 
     async def resolve(self, target, fields_only=False, anywhere=False):
@@ -217,6 +218,31 @@ def test_a_click_that_scrolls_the_page_keeps_a_frame_of_where_it_clicked(tmp_pat
     rows = load(rec.path)
     click = next(k for k, r in enumerate(rows) if r["trigger"] == "action" and r.get("action"))
     assert any(r["trigger"] == "action" and (r.get("image") or r.get("image_same_as")) for r in rows[:click]), "a frame between scroll and click"
+
+
+def test_frames_kept_for_the_record_never_hold_up_the_run_for_long(tmp_path):
+    # A background tab of a window out of sight took 5 s to draw a frame, and the click after it waited all that time.
+    _, tab, _, _ = run("fast", [json.dumps({"actions": [{"click": "Italy"}, {"done": "ok"}]})], tmp_path)
+    assert {t for full, scale, t in tab.shot_limits if not full and scale == 1.0} == {1.0}
+    assert {t for full, scale, t in tab.shot_limits if scale != 1.0} == {5}           # the model's picture
+    assert {t for full, scale, t in tab.shot_limits if full} == {2.0}                 # the result's full page
+
+
+def test_a_full_page_picture_too_slow_to_draw_falls_back_to_the_last_picture_of_that_page(tmp_path):
+    # A long article's full-page capture took 9 s in a tab whose window was out of sight; the run waited 5 s for nothing.
+    class SlowTab(FakeTab):
+        async def screenshot(self, scale=1.0, full_page=False, timeout=5):
+            if full_page:
+                self.full_limit = timeout
+                raise TimeoutError
+            return await super().screenshot(scale, full_page, timeout)
+    tab = SlowTab(PAGES, "Pizza")
+    rec = Recorder(tmp_path, "wiki", "run1")
+    result = asyncio.run(Runner(Task(goal="g"), ScriptedDecider([json.dumps({"actions": [{"done": "ok"}]})]),
+                                mode_settings("fast"), tab, rec).run())
+    rec.close()
+    assert tab.full_limit == 2.0 and result.image and Path(result.image).read_bytes().endswith(b"Pizza")
+    assert result.pages[-1]["image"] == result.image
 
 
 def test_a_link_click_that_goes_nowhere_is_retried_on_the_element():
@@ -421,6 +447,26 @@ def test_the_result_points_to_a_full_page_picture_and_the_text_of_where_the_run_
     assert Path(result.page_text).read_text().startswith("Cheese\nhttps://wiki.test/Cheese\n\n")
 
 
+def test_a_page_short_enough_to_read_at_once_is_shown_whole_on_the_first_turn():
+    # A shop's order list (about 9,000 characters) took a turn just to ask for the rest of it.
+    pages = {"Orders": [f"order {k:03d} " + "x" * 50 for k in range(150)], "Wiki": ["y" * 60] * 400}
+    _, _, decider, _ = run("fast", [json.dumps({"actions": [{"done": "150"}]})], pages=pages, start="Orders")
+    assert "order 149" in decider.prompts[0]
+    _, _, decider, _ = run("fast", [json.dumps({"actions": [{"done": "x"}]})], pages=pages, start="Wiki")
+    assert "more characters below" in decider.prompts[0]              # a long article still gets a window
+
+
+def test_a_find_that_misses_falls_back_to_its_longest_word_and_the_next_turn_reads_around_the_hit():
+    # The article wrote "∪-shaped" (a union sign) and "December 16, 2021": both finds missed, and the run left for a
+    # search engine though the answer was on the page, past the part it was shown.
+    pages = {"Bridge": ["intro " * 4000, "the district approved 12,000 ∪-shaped clips", "tail " * 4000]}
+    replies = [json.dumps({"actions": [{"find": "U-shaped"}]}), json.dumps({"actions": [{"done": "12,000"}]})]
+    _, _, decider, _ = run("fast", replies, pages=pages, start="Bridge")
+    assert 'Found "U-shaped" 0 times on this page; its word "shaped" 1 time:' in decider.prompts[1]
+    window = decider.prompts[1].split("Current page")[1].split("On Bridge")[0]
+    assert "characters above" in window and "approved 12,000" in window
+
+
 def test_find_says_when_nothing_matches():
     replies = [json.dumps({"actions": [{"find": "Atlantis"}]}), json.dumps({"actions": [{"done": "no"}]})]
     _, _, decider, _ = run("fast", replies)
@@ -575,7 +621,7 @@ def test_upload_and_its_help_stay_out_of_a_task_without_files():
 
 
 def test_read_all_shows_the_whole_page_for_one_turn():
-    pages = {"Orders": [f"order {k:03d} " + "x" * 50 for k in range(80)]}       # about 5,000 characters
+    pages = {"Orders": [f"order {k:03d} " + "x" * 50 for k in range(400)]}      # about 25,000 characters
     replies = [json.dumps({"actions": [{"read": "all"}]}), json.dumps({"actions": [{"note": "all 80 seen"}]}),
                json.dumps({"actions": [{"done": "80 orders"}]})]
     _, _, decider, _ = run("fast", replies, pages=pages, start="Orders")
@@ -616,6 +662,17 @@ def test_saved_items_go_to_the_callers_file_as_json_lines(tmp_path):
     assert result.saved == 3 and result.out == str(out.resolve()) and result.done and caps == [None, None, None]
     assert '{"save"' in decider.instructions and "save" in decider.prompts[0].split("Current page")[0]
     assert "save 1 item" in decider.prompts[1] and "save takes an object or a list of objects" in result.history[1]
+
+
+def test_saved_rows_can_name_their_fields_once(tmp_path):
+    out = tmp_path / "orders.jsonl"
+    replies = [json.dumps({"actions": [{"save": {"cols": ["date", "total"], "rows": [["May 2", "$9"], ["May 1", "$5"]]}},
+                                       {"save": {"cols": ["date", "total"], "rows": [["May 3"]]}}]}),
+               json.dumps({"actions": [{"done": "2 saved"}]})]
+    result, _, decider, _ = run("fast", replies, task=Task(goal="save orders", out=str(out)))
+    assert [json.loads(line) for line in out.read_text().splitlines()] == [{"date": "May 2", "total": "$9"},
+                                                                         {"date": "May 1", "total": "$5"}]
+    assert result.saved == 2 and "one value per column" in result.history[0] and '"cols"' in decider.instructions
 
 
 def test_save_stays_out_of_a_task_without_an_output_file():
@@ -660,6 +717,59 @@ def test_hover_points_at_an_element_and_a_combo_with_enter_is_guarded_like_enter
     _, tab, decider, _ = run("fast", replies, form_button="Post")
     assert tab.hovered == ["Cheese"] and tab.clicks == []
     assert "read-only: refused to press 'Post'" in decider.prompts[1] and tab.keys == ["Control+A"]
+
+
+def test_what_a_hover_shows_stays_in_the_history_after_the_page_is_left():
+    # A plan that hovered a picture and clicked the link it revealed never read the caption, so it went back for it.
+    class HoverTab(FakeTab):
+        async def observe(self):
+            obs = await super().observe()
+            if self.hovered and self.page == "Pizza":
+                obs.text += "\nname: user2"
+            return obs
+    replies = [json.dumps({"actions": [{"hover": "Cheese"}, {"click": "Italy"}]}), json.dumps({"actions": [{"done": "x"}]})]
+    result = asyncio.run(Runner(Task(goal="g"), ScriptedDecider(replies), mode_settings("fast"), HoverTab(PAGES, "Pizza"),
+                                None).run())
+    assert result.history[0].startswith('1. {"hover": "Cheese"} (shows: "name: user2"); click "Italy"')
+
+
+def test_what_a_feed_drops_as_it_scrolls_stays_in_view_until_the_page_changes():
+    # An X home feed keeps only a few posts in the page; runs that had not noted the first ones scrolled back up for
+    # them, up to 23 steps.
+    class FeedTab(FakeTab):
+        async def observe(self):
+            obs = await super().observe()
+            if self.page == "Pizza":
+                top = 3 * sum(d == "down" for d, _ in self.scrolls)
+                obs.text = "\n".join(f"post {k} by author {k}" for k in range(top, top + 3)) + "\n[0]Italy"
+            return obs
+    replies = [json.dumps({"actions": [{"scroll": "down"}]}), json.dumps({"actions": [{"scroll": "down"}]}),
+               json.dumps({"actions": [{"click": "Italy"}]}), json.dumps({"actions": [{"done": "x"}]})]
+    decider = ScriptedDecider(replies)
+    asyncio.run(Runner(Task(goal="summarise the feed"), decider, mode_settings("fast"), FeedTab(PAGES, "Pizza"), None).run())
+    assert "scrolled out of it" not in decider.prompts[0]
+    earlier = decider.prompts[1].split("scrolled out of it")[1].split("post 3")[0]
+    assert "post 0 by author 0" in earlier and "post 2 by author 2" in earlier
+    earlier = decider.prompts[2].split("scrolled out of it")[1].split("post 6")[0]
+    assert "post 0 by author 0" in earlier and "post 5 by author 5" in earlier
+    assert "[0]" not in earlier and "Italy" not in earlier      # what is still on the page is not repeated
+    assert "scrolled out of it" not in decider.prompts[3]           # another page
+    # A click in the same plan may have changed the view (a tab in a one-page app): nothing is called scrolled past.
+    replies = [json.dumps({"actions": [{"scroll": "down"}, {"click": "Search Wikipedia"}]}), json.dumps({"actions": [{"done": "x"}]})]
+    decider = ScriptedDecider(replies)
+    asyncio.run(Runner(Task(goal="g"), decider, mode_settings("fast"), FeedTab(PAGES, "Pizza"), None).run())
+    assert "scrolled out of it" not in decider.prompts[1]
+    from parachute.agent import plain_lines
+    assert plain_lines("[12→Italian cuisine]Italian [3 input text \"Name\"] [4]Go") == ['[→Italian cuisine]Italian [input text "Name"] Go']
+
+
+def test_more_steps_on_the_same_page_are_not_a_visit_before():
+    # On a feed every step read the same address, and "you were here before, at steps 1, 2, ... 9" read as a page that
+    # had not changed: the run asked to read it again six times.
+    replies = [json.dumps({"actions": [{"scroll": "down"}]}), json.dumps({"actions": [{"scroll": "down"}]}),
+               json.dumps({"actions": [{"done": "x"}]})]
+    _, _, decider, _ = run("fast", replies)
+    assert not any("you were here before" in p for p in decider.prompts)
 
 
 def test_scroll_at_an_element_scrolls_inside_it():

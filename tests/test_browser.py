@@ -333,3 +333,18 @@ def test_a_download_with_no_name_or_an_older_file_of_its_name_gets_no_path(tmp_p
         bus.fire("Page.downloadProgress", guid="g2", state="completed")
         return await tab.finish_downloads(wait=0.1)
     assert [d["path"] for d in asyncio.run(go())] == [None, None]
+
+
+def test_a_number_written_as_text_names_a_page_link_before_an_element_number():
+    # A plan clicked "2" for the second page of an order list and pressed element 2, the cart.
+    tab = tab_on(EventBus())
+    tab.fresh = True
+    calls = []
+
+    async def evaluate(expression, *args, **kw):
+        calls.append(args)
+        return 7 if args == ("2", "exact") else -1
+    tab.evaluate = evaluate
+    assert asyncio.run(tab.resolve("2")) == 7
+    assert asyncio.run(tab.resolve("3")) == 3 and asyncio.run(tab.resolve(4)) == 4
+    assert asyncio.run(tab.resolve("2", fields_only=True)) == 2       # typing into "2" means field 2, not a link

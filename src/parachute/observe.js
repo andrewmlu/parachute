@@ -94,7 +94,10 @@
     if (block) emit('\n');
     if (/^H[1-6]$/.test(el.tagName)) emit('#'.repeat(+el.tagName[1]) + ' ');
     if (el.tagName === 'TD' || el.tagName === 'TH') emit(' ');   // table cells stay apart
-    if (el.matches(INTERACTIVE)) {
+    // A picture with alt text that no link or button holds (one shown to hover over, say) is numbered, so it can be
+    // named; one inside a link is left out, as its alt text repeats the link beside it in listings.
+    const picture = el.tagName === 'IMG' && (el.alt || '').trim() && !el.parentElement?.closest(INTERACTIVE);
+    if (picture || el.matches(INTERACTIVE)) {
       const r = el.getBoundingClientRect();
       if (r.width >= 1 && r.height >= 1) {
         const i = els.length;
@@ -108,7 +111,9 @@
         const exp = el.getAttribute('aria-expanded');
         const state = (el.disabled || el.getAttribute('aria-disabled') === 'true' ? ' disabled' : '') +
           (exp === 'true' ? ' expanded' : exp === 'false' ? ' collapsed' : '');
-        emit(`[${i}${describe(el)}${d ? ` "${d}"` : ''}${state}]`);
+        emit(picture ? `[${i} img "${clip(el.alt.replace(/\s+/g, ' ').trim(), 60)}"]` :
+          `[${i}${describe(el)}${d ? ` "${d}"` : ''}${state}]`);
+        if (picture) return;
         if (leaf(el) || d) return;
       }
     } else {

@@ -2,15 +2,16 @@
 
 > Parachute 🪂 is an open-source command-line tool that does a browser task in a background Chrome tab with an AI model, over the Chrome DevTools Protocol, and returns the result as JSON. The name stands for "Powerful agentic retrieval and capture harness for ultra-fast task execution." Tagline: Skydive for the rest of us. MIT licence. https://github.com/andrewmlu/parachute
 
-Measured with GPT-6.1 Terra (see BENCHMARKS.md; short and long tasks on 2026-12-18, label v0.3; the Wikispeedruns runs on 2026-12-16):
+Measured with GPT-6.1 Terra (see BENCHMARKS.md; everyday, short and long tasks on 2026-12-18, label v0.4; the Wikispeedruns runs on 2026-12-16):
 - Fast mode played a real Wikispeedruns round (Kamehameha I to Mahjong, article links only) ten times, reaching Mahjong every time in 18.5 to 30.6 s (median 26.8 s).
-- On four short tasks, three runs each, fast mode took 18.3 s in total (sum of medians) against 100.1 s for Hermes Agent's browser tools on the same model, and cost $0.0023 a run at OpenAI API prices. All 12 runs passed.
-- On 15 longer read-only tasks, fast mode passed all 23 of its runs in 177 s against Hermes's 400 s, at about 56% of the cost. Seven of the 15 were held aside and never tuned on.
-- On 13 capability tasks (approvals, the gate, secrets, iframes, uploads, downloads, new windows, waits, scrolling, hover, key combos, saving items), fast mode passed 12; hovering one of three identical pictures failed.
+- On 13 everyday tasks (Amazon orders, cart and a gated checkout, a grocery search, an X feed, GitHub, a long article, a form, a docs search, a slow page, saving lists to a file), three runs a side, fast mode's median time was at or under Hermes Agent's browser tools' on every one (the checkout against Hermes's last real run, not a live one): 157.9 s against 304.9 s over the 12 both ran live, at 54% of the cost; 36 of 36 runs passed against 35 of 36.
+- On four short tasks, three runs each, fast mode took 22.0 s in total (sum of medians) against 100.1 s for Hermes's browser tools on the same model, and cost $0.0036 a run at OpenAI API prices. All 12 runs passed.
+- On 15 longer read-only tasks, fast mode passed all 23 of its runs in 148 s against Hermes's 400 s, at about half the cost. Seven of the 15 were held aside and never tuned on.
+- On 13 capability tasks (approvals, the gate, secrets, iframes, uploads, downloads, new windows, waits, scrolling, hover, key combos, saving items), fast mode passed all 13 (the secret task ended at a sign-in hand-off before any step).
 - The modes are basic, standard, fast (the default) and unlimited.
 - Decision APIs: a ChatGPT sign-in held by Codex (no API key; the only route run live), the OpenAI API, OpenRouter, or any Chat Completions server (these three are covered by request-format tests only).
 
-Skydive: its speed has not been measured on these tasks. At API-equivalent prices it costs about $120 an hour at Default and $1,200 at Fastest (OpenAI's rate card: 50 and 500 credits a minute; about $0.04 a credit, derived from GPT-6.1 Terra's credit rates matching its API prices). Parachute fast cost $1.68 per hour of running on the same price basis.
+Skydive: its speed has not been measured on these tasks. At API-equivalent prices it costs about $120 an hour at Default and $1,200 at Fastest (OpenAI's rate card: 50 and 500 credits a minute; about $0.04 a credit, derived from GPT-6.1 Terra's credit rates matching its API prices). Parachute fast cost $2.37 per hour of running on the same price basis.
 
 ## Install
 

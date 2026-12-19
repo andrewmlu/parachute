@@ -47,7 +47,8 @@ GEOMETRY_JS = """
 """
 
 # Finds the element an action names by any of its names (visible text, label, aria-label, placeholder, value):
-# exact match first, then prefix, then substring; among equals, elements in the main content and in view win.
+# exact match first, then prefix, then substring (kinds 'exact': only an exact match); among equals, elements in the
+# main content and in view win.
 # Returns its index in window.__pc or -1.
 FIND_JS = """(q, kinds) => {""" + GEOMETRY_JS + """
   const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
@@ -55,15 +56,16 @@ FIND_JS = """(q, kinds) => {""" + GEOMETRY_JS + """
   const names = (el) => [el.innerText, el.labels && el.labels[0] && el.labels[0].innerText, el.getAttribute('aria-label'),
     el.placeholder, el.title, el.alt, el.value, el.name].map(norm).filter(Boolean);
   const main = document.querySelector('main, #mw-content-text, article, [role=main]');
-  let best = -1, bestScore = -1;
+  let best = -1, bestScore = -Infinity;
   els.forEach((el, i) => {
     if (!live(el)) return;
     if (kinds === 'field' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !el.isContentEditable) return;
     let s = 0;
     for (const t of names(el)) s = Math.max(s, t === want ? 3 : t.startsWith(want) ? 2 : t.includes(want) ? 1 : 0);
-    if (!s) return;
+    if (!s || (kinds === 'exact' && s < 3)) return;
     if (main && main.contains(el)) s += 0.5;
     const r = el.getBoundingClientRect(), [, oy] = offset(el); if (oy + r.bottom > 0 && oy + r.top < innerHeight) s += 0.25;
+    if (el.tagName === 'IMG') s -= 10;      // a picture only when nothing else has the name: a link beside it wins
     if (s > bestScore) { best = i; bestScore = s; }
   });
   return best;
@@ -131,7 +133,8 @@ POINT_JS = """(i) => {""" + GEOMETRY_JS + """
           hit: !!top && (el === top || el.contains(top) || top.contains(el)), goes,
           tag: el.tagName, type: (el.type || '').toLowerCase(), editable: el.isContentEditable,
           secret: window.__pcSecret ? window.__pcSecret(el) : '',
-          label: String(el.innerText || el.value || el.getAttribute('aria-label') || el.placeholder || '').trim().slice(0, 60)};
+          label: String(el.innerText || el.value || el.getAttribute('aria-label') || el.alt || el.placeholder || '')
+            .trim().slice(0, 60)};
 }"""
 
 # Which secret a field holds, if any: a password, a card number, CVC or expiry, or a one-time code, by its type, its
@@ -457,9 +460,11 @@ class Tab:
         return Observation(url=r["url"], title=r["title"], text=shown + r["text"], elements=r["elements"], scroll=r["scroll"],
                            ts_ns=time.time_ns(), read_ms=round((time.perf_counter() - t0) * 1000, 1))
 
-    async def screenshot(self, quality: int = 60, scale: float = 1.0, full_page: bool = False) -> bytes:
+    async def screenshot(self, quality: int = 60, scale: float = 1.0, full_page: bool = False,
+                         timeout: float = 5) -> bytes:
         """The viewport as JPEG, or with full_page the whole page down to its end (at most 12,000 px tall), sharper,
-        so a total or a confirmation at the bottom is in the picture."""
+        so a total or a confirmation at the bottom is in the picture. A background tab of a window out of sight can
+        take seconds to draw a frame, and input waits while a capture is going: timeout bounds that wait."""
         params: dict = {"format": "jpeg", "quality": quality}
         if scale != 1.0:
             params["clip"] = {"x": 0, "y": 0, "width": self.width, "height": self.height, "scale": scale}
@@ -474,7 +479,7 @@ class Tab:
         with contextlib.suppress(CDPError, TimeoutError):   # a page between documents has nothing to mask yet
             await self.evaluate(MASK_JS, timeout=1)
         async with self.input_lock:
-            r = await self.send("Page.captureScreenshot", params, timeout=5)
+            r = await self.send("Page.captureScreenshot", params, timeout=timeout)
         return base64.b64decode(r["data"])
 
     # --- waiting ------------------------------------------------------------------------------------------------
@@ -529,8 +534,11 @@ class Tab:
     async def resolve(self, target, fields_only: bool = False, anywhere: bool = False) -> int:
         """An action's target is an element number from the last read, or the element's visible text or label; with
         anywhere, also any visible element by its alt text, title or text."""
-        if isinstance(target, int) or (isinstance(target, str) and target.isdigit()):
-            return int(target)
+        if isinstance(target, int):
+            return target
+        if isinstance(target, str) and target.isdigit():     # "2" names a page link more often than element 2
+            i = -1 if fields_only else await self.evaluate(FIND_JS, target, "exact")
+            return i if isinstance(i, int) and i >= 0 else int(target)
         if not self.fresh:                   # the page changed since the last read: number its elements again
             await self.observe()
         i = await self.evaluate(FIND_JS, str(target), "field" if fields_only else "any")
@@ -554,7 +562,7 @@ class Tab:
         """The text of the control under a point, for checking a click by pixel before it is sent."""
         return await self.evaluate("""(x, y) => {""" + GEOMETRY_JS + """ const el = deepAt(x, y);
           const c = el && (el.closest('a, button, input, select, [role=button], [role=link], [onclick]') || el);
-          return c ? String(c.innerText || c.value || c.getAttribute('aria-label') || c.title || '').trim().slice(0, 60) : ''; }""",
+          return c ? String(c.innerText || c.value || c.getAttribute('aria-label') || c.title || c.alt || '').trim().slice(0, 60) : ''; }""",
                                    x, y) or ""
 
     async def mouse_click(self, x: float, y: float):

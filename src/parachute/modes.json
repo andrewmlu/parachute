@@ -35,6 +35,7 @@
       "image": "auto",
       "image_scale": 0.6,
       "text_budget": 3000,
+      "text_whole": 20000,
       "batch": "chain",
       "stream_actions": true,
       "effort": "none",

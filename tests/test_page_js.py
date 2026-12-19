@@ -86,3 +86,16 @@ def test_the_box_to_scroll_is_found_through_a_shadow_root_with_its_own_styles():
     const document = {documentElement: {}, elementFromPoint: () => msg};
     console.log((""" + browser.SCROLL_BOX_JS + """)(10, 10));"""
     assert node(js) == "240"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_a_picture_is_last_to_match_a_name_a_link_also_has():
+    # Pictures with alt text are numbered so one can be hovered by number; a click by name still goes to the link.
+    js = """const innerHeight = 800, window = {}, document = {querySelector: () => null};
+    const el = (tag, text, alt) => ({tagName: tag, innerText: text, alt, isConnected: true, labels: null,
+      ownerDocument: {defaultView: {}}, getAttribute: () => null, getBoundingClientRect: () => ({top: 0, bottom: 10})});
+    window.__pc = [el('IMG', '', 'View profile'), el('A', 'View profile'), el('IMG', '', 'User Avatar')];
+    const find = """ + browser.FIND_JS + """;
+    console.log(JSON.stringify([find('View profile', 'any'), find('User Avatar', 'any'), find('View', 'exact'),
+      find('View', 'any')]));"""
+    assert node(js) == "[1,2,-1,1]"

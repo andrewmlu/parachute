@@ -4,7 +4,20 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ## Unreleased
 
+### Changed
+
+- Fast mode shows a page's whole text when it is at most 20,000 characters (mode setting `text_whole`), so a run no longer spends a turn asking for the rest of an order list, a cart or a feed; longer pages keep the 3,000-character window.
+- A `find` that matches nothing tries the phrase's longest word, and the next turn's window is around the first hit, so a page that writes "∪-shaped" or "December 16, 2021" no longer sends a run to a search engine.
+- What a scroll drops from a page that keeps only the items near the viewport (an X feed) stays in the model's view, under "Earlier on this page, scrolled out of it", until the page changes, and the note help says a feed drops what it scrolls past; runs on an X home feed had scrolled up and down for 18 to 23 steps looking for posts they had read.
+- Answers come as plain short lines, and a value the page does not show is answered as not shown instead of being looked for on other pages; a shop's order list took one step instead of five.
+- `save` takes `{"cols": [...], "rows": [[...], ...]}`, naming the fields once instead of in every item.
+- A frame kept only for the run's record gives up after 1 s, so a background tab slow to draw (its window out of sight) no longer holds up the next click for 5 s.
+- The full-page picture of where a run ended gives up after 2 s, when a long page in a tab slow to draw would take about 9 s, and the result then points to the last picture of that page instead of to none.
+
 ### Fixed
+
+- A picture with alt text that no link holds is numbered in the page read (`[N img "User Avatar"]`), so one of several identical pictures can be hovered; a click by name still prefers a link, and a click on a picture is checked by its alt text.
+- A hover's line in the step history says what the hover showed, so a plan that hovers and clicks the revealed link at once still knows what the caption or menu said.
 
 - `{"wait": "text"}` also finds the text inside a same-origin frame; `scroll` with `at`, and a hover by name, reach into shadow roots and frames; and a download with no name, or an older file of its name, is not given a path.
 - The read of the page a run ended on runs no plugin, so a plugin's hand-off there no longer replaces a finished run's answer or a gate's confirm. A resumed `--out` run counts the items already in its file, and a task's `files` given as one string is one file.
@@ -20,6 +33,7 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ### Added
 
+- `evals/compare.py` runs fast mode against Hermes Agent's browser tools on a task file, both sides timed from the command to its exit and scored by the same check, and renders the table; public rows of signed-in tasks keep only time, pass, steps and cost. Benchmarks re-run as label `v0.4`, with a new section on thirteen everyday tasks, where fast mode's median is at or under Hermes's on every one.
 - `evals/capabilities.json` (13 tasks on public test pages) runs with the new task keys (`approve`, `gate`, `files`, `out`), and eval checks gain `status_is`, `handoff_has`, `page_not_contains`, `downloads_min` and `saved_min`. An eval's output file goes under the save dir, and a tab a hand-off leaves open is closed.
 - `{"scroll": "down", "at": N}` scrolls inside the box under N (a chat pane, a drawer, a picker) by most of that box's height, and the page read marks a control `disabled`, `expanded` or `collapsed`.
 - `{"hover": N}` moves the mouse over an element, for menus that open on hover (a picture can be named by its alt text), and `{"key": "Control+A"}`, `"Meta+Enter"` or `"Shift+Tab"` press key combos; Enter with any modifier goes through the read-only guard like Enter.

@@ -79,6 +79,8 @@ def describe(action: dict, result: dict | None = None) -> str:
         if result.get("repeats"):
             s += f"{result['repeats']} already saved, skipped; "
         s += f"{result['total']} saved so far)"
+    if v == "hover" and result and result.get("shows"):
+        s += f' (shows: "{result["shows"]}")'
     if v == "find" and result and "page" in result:
         s += f' on {result["page"]}: ' + (f'"{result["kept"]}"' if result.get("kept") else "not found")
     if action.get("enter"):
@@ -101,13 +103,18 @@ ACTIONS_HELP = """Reply with one JSON object and nothing else: {"actions": [acti
                                             not in the part you are shown (to click a link, just name its text).
                                             Results show on your next turn only, so note what you need from them.
                                             Finds can go anywhere in a plan, e.g. one per page as you visit pages
-{"note": "..."}                             keep facts for later turns. Pages you leave are not shown again, so
-                                            note what the task needs from a page before leaving it (counts, values,
-                                            which page you are on); your notes are shown on every turn
+{"note": "..."}                             keep facts for later turns. Pages you leave are not shown again, and
+                                            a feed drops what you scroll past, so note what the task needs before
+                                            leaving or scrolling on (counts, values, items read, which page you are
+                                            on); your notes are shown on every turn
 {"keep": "what it shows"}                   mark this page as one that holds what the task asks for, so the caller
                                             gets its full-page picture (e.g. a confirmation, a result, a total)
 {"done": "answer"}                          the task is finished: the answer, or "done". Answer from what the
-                                            pages showed (notes, this page, find results), not from memory
+                                            pages showed (notes, this page, find results), not from memory, giving
+                                            every fact asked for in plain short lines (no table, no preamble).
+                                            When the page answers all but a value it does not show (a total
+                                            missing for one item), answer that value as not shown; do not open
+                                            other pages to check it
 {"fail": "why"}                             the task cannot be finished (a robot check, a sign-in wall, the thing
                                             does not exist); never to give up while options remain"""
 
@@ -134,8 +141,9 @@ IMAGE_INTRO = ("You control one Chrome tab and finish the task as fast as possib
 EXTRA_HELP = {
     "upload": '{"upload": N, "file": "/path"}         give file input N (or the button that opens it) one of the files '
               "you may upload",
-    "save": '{"save": {...}} or {"save": [{...}, ...]}  add items (objects with the fields the task asks for) to the '
-            "caller's file, for more items than fit in done",
+    "save": '{"save": {"cols": ["date", "total"], "rows": [["May 2", "$9"], ...]}}  add items to the caller\'s file, '
+            "one row per item, its values in the order of cols (the fields the task asks for, named the same in every "
+            "save), for more items than fit in done",
 }
 
 

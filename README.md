@@ -43,16 +43,18 @@ A real [Wikispeedruns](https://wikispeedruns.com) round, Kamehameha I to Mahjong
 | | Time (s) | Faster | Cost (¢) |
 |---|--:|--:|--:|
 | Standard browser tools | 100.1 | 1.0x | 1.12 |
-| Parachute `basic` | 56.4 | 1.8x | 1.11 |
-| Parachute `standard` | 23.8 | 4.2x | 0.72 |
-| **Parachute `fast`** | **18.3** | **5.5x** | **0.23** |
-| Parachute `unlimited` | 16.1 | 6.2x | 2.77 |
+| Parachute `basic` | 60.3 | 1.7x | 1.16 |
+| Parachute `standard` | 24.3 | 4.1x | 0.42 |
+| **Parachute `fast`** | **22.0** | **4.6x** | **0.36** |
+| Parachute `unlimited` | 17.4 | 5.8x | 4.46 |
 
-Four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, with GPT-6.1 Terra on 18 December 2026 (label `v0.3`; the standard-browser-tools row is from 16 December). Every Parachute run passed. Time is the sum of the four tasks' median times, in seconds. The first row is standard browser tools (e.g., Hermes, Codex, etc.), which click through a page one tool call at a time; it was measured with [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s browser tools on the same model. `fast` is the default mode. Cost is in US cents per run: what the tokens would cost at OpenAI's API prices, whichever way you pay for them.
+Four short tasks (a Wikipedia route, a form, a shop lookup and a Wikipedia search), three runs of each task per mode, with GPT-6.1 Terra on 18 December 2026 (label `v0.4`; the standard-browser-tools row is from 16 December). Every Parachute run passed. Time is the sum of the four tasks' median times, in seconds. The first row is standard browser tools (e.g., Hermes, Codex, etc.), which click through a page one tool call at a time; it was measured with [Hermes Agent](https://github.com/NousResearch/hermes-agent)'s browser tools on the same model. `fast` is the default mode. Cost is in US cents per run: what the tokens would cost at OpenAI's API prices, whichever way you pay for them.
 
-On fifteen longer read-only tasks (GOV.UK forms, paginated lists, chains of three to seven Wikipedia articles, the Python docs, MDN and GitHub), fast mode passed all 23 of its runs in 176.7 s against 399.5 s for standard browser tools, 2.3x faster, at 56% of the cost. Seven of those tasks were held aside and never used for tuning.
+On thirteen everyday tasks (Amazon orders, cart and checkout, a grocery search, an X feed, GitHub, a long article, a form, a docs search, a slow page, and saving a paginated list or 20 orders to a file), fast mode's median time was at or under Hermes's browser tools' on every one, three runs a side on the same model (for the checkout, Hermes's last real run stands in, as its tools have no guard against a slip that spends): 157.9 s against 304.9 s over the twelve both sides ran live, 1.9x faster at 54% of the cost, with 36 of 36 runs passing against 35 of 36.
 
-OpenAI meters [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) at 50 credits a minute at Default, about $120 an hour at the same API prices. Parachute fast cost $1.68 per hour of running. Skydive's speed has not been measured on these tasks. [BENCHMARKS.md](BENCHMARKS.md) has every table, the method and how to rerun it.
+On fifteen longer read-only tasks (GOV.UK forms, paginated lists, chains of three to seven Wikipedia articles, the Python docs, MDN and GitHub), fast mode passed all 23 of its runs in 147.9 s against 399.5 s for standard browser tools, 2.7x faster, at half the cost. Seven of those tasks were held aside and never used for tuning.
+
+OpenAI meters [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) at 50 credits a minute at Default, about $120 an hour at the same API prices. Parachute fast cost $2.37 per hour of running. Skydive's speed has not been measured on these tasks. [BENCHMARKS.md](BENCHMARKS.md) has every table, the method and how to rerun it.
 
 ## Get started
 
@@ -210,10 +212,10 @@ The replay plays at the run's real speed, ten frames a second, and its clock tic
 
 | Mode | What the model reads | Actions per model call | Cost per hour running |
 |---|---|---|--:|
-| `basic` | a screenshot every turn; clicks by pixel | one | $2.82 |
-| `standard` | 12,000 characters of page text, a screenshot on request | every action on the current page | $4.37 |
-| `fast` (default) | 3,000 characters around the visible part, plus `find`, or `read all` for one turn | a whole plan, run as it streams | $1.68 |
-| `unlimited` | the whole page, at priority prices | a whole plan, run as it streams | $22.51 |
+| `basic` | a screenshot every turn; clicks by pixel | one | $2.77 |
+| `standard` | 12,000 characters of page text, a screenshot on request | every action on the current page | $2.48 |
+| `fast` (default) | the whole page up to 20,000 characters, else 3,000 around the visible part or a `find`'s first hit, plus `read all` for one turn | a whole plan, run as it streams | $2.37 |
+| `unlimited` | the whole page, at priority prices | a whole plan, run as it streams | $25.09 |
 
 `parachute modes` lists them, and `--set key=value` overrides any setting in [`modes.json`](src/parachute/modes.json) for one run.
 

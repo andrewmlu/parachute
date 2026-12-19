@@ -114,15 +114,27 @@ def page_name(obs: Observation) -> str:
 
 
 READ_ALL = 20000          # characters of page text a {"read": "all"} shows on the next turn
+RECORD_SHOT_S = 1.0       # longest a frame kept only for the record may hold up the run's input (a capture takes 0.1 s)
+FULL_SHOT_S = 2.0         # longest a full-page picture may take (0.2-0.5 s, or about 9 s when the tab is slow to draw)
+SCROLLED_PAST = 8000      # characters of text a scroll dropped from the page that stay in view, the earliest kept
 
 
-def page_window(obs: Observation, budget: int | None) -> str:
-    """The part of the page text the model sees: all of it within budget, else a window around the viewport."""
+def plain_lines(text: str) -> list[str]:
+    """A page read's lines without element numbers, which shift whenever elements come or go."""
+    return [" ".join(re.sub(r"\[\d+\]|(?<=\[)\d+ ?", "", t).split()) for t in text.splitlines()]
+
+
+def page_window(obs: Observation, budget: int | None, whole: int = 0, at: int | None = None) -> str:
+    """The part of the page text the model sees: all of it within budget or within whole (a page short enough to read
+    at once, so no turn goes to asking for the rest), else a window around the viewport, or around at (a find's first
+    hit) when given."""
     text = obs.text
-    if not budget or len(text) <= budget:
+    if not budget or len(text) <= max(budget, whole):
         return text
     anchor, y = 0, obs.scroll.get("y", 0)
-    if y > 0:
+    if at is not None:
+        anchor = at
+    elif y > 0:
         # Where the scroll position puts the viewport in the text. A fixed header or sidebar is always in view and
         # sits at the start of the text, so the in-view element nearest that guess is what is on screen.
         guess = len(text) * y / max(obs.scroll.get("height", 0), 1)
@@ -136,24 +148,39 @@ def page_window(obs: Observation, budget: int | None) -> str:
     return head + text[start:end] + tail
 
 
-def find_in(text: str, phrase: str, limit: int = 6, around: int = 160) -> str:
-    """Every place a phrase appears in the page text, with the text around it (element marks included)."""
-    low, key = text.lower(), phrase.lower().strip()
-    hits, i = [], low.find(key) if key else -1
-    while i >= 0:
-        hits.append(i)
-        i = low.find(key, i + max(1, len(key)))
+def find_in(text: str, phrase: str, limit: int = 6, around: int = 160) -> tuple[str, list[int], str]:
+    """Every place a phrase appears in the page text, with the text around it (element marks included). A phrase
+    found nowhere, as when the page writes it another way ("∪-shaped", "December 16, 2021"), falls back to its longest
+    word that is there. Returns what the model reads, where the hits are, and the text they match."""
+    low = text.lower()
+
+    def places(key: str) -> list[int]:
+        hits, i = [], low.find(key) if key else -1
+        while i >= 0:
+            hits.append(i)
+            i = low.find(key, i + max(1, len(key)))
+        return hits
+    key = phrase.lower().strip()
+    hits, used = places(key), key
+    head = f'Found "{phrase}" {len(hits)} time{"" if len(hits) == 1 else "s"} on this page'
+    if not hits:
+        words = [w for w in dict.fromkeys(w.lower() for w in re.findall(r"\w{4,}", phrase)) if w != key]
+        for word in sorted(words, key=len, reverse=True):              # longest first; ties in phrase order
+            if hits := places(word):
+                used = word
+                head += f'; its word "{word}" {len(hits)} time{"" if len(hits) == 1 else "s"}'
+                break
     shown = []
     for i in hits[:limit]:
-        a, b = max(0, i - around), min(len(text), i + len(key) + around)
+        a, b = max(0, i - around), min(len(text), i + len(used) + around)
         shown.append(("…" if a else "") + text[a:b].replace("\n", " ") + ("…" if b < len(text) else ""))
-    head = f'Found "{phrase}" {len(hits)} time{"" if len(hits) == 1 else "s"} on this page'
     more = f" (first {limit} shown)" if len(hits) > limit else ""
-    return head + (":\n" + "\n".join(f"- {x}" for x in shown) + more if hits else ".")
+    return head + (":\n" + "\n".join(f"- {x}" for x in shown) + more if hits else "."), hits, used
 
 
 def prompt(task: Task, history: list[str], obs: Observation, settings: dict, notes: list[str] = (),
-           found: list[str] = (), closing: str = "", seen: list[int] = ()) -> str:
+           found: list[str] = (), closing: str = "", seen: list[int] = (), at: int | None = None,
+           past: list[str] = ()) -> str:
     lines = [f"Task: {task.goal}"]
     if task.hints:
         lines.append(f"Hints: {task.hints}")
@@ -184,7 +211,9 @@ def prompt(task: Task, history: list[str], obs: Observation, settings: dict, not
         where += f" (you were here before, at step{'s' * (len(seen) > 1)} {', '.join(map(str, seen))})"
     lines.append(where)
     if settings["read"] == "text":
-        lines.append(page_window(obs, settings.get("text_budget")))
+        if past:
+            lines.append("Earlier on this page, scrolled out of it (a feed drops what it scrolls past):\n" + "\n".join(past))
+        lines.append(page_window(obs, settings.get("text_budget"), settings.get("text_whole", 0), at))
     lines += found
     if closing:
         lines.append(f"Only {closing} left. If the task cannot be finished in that, end with done now, giving "
@@ -216,7 +245,11 @@ class Runner:
         self.read_all = False       # the model asked for the whole page text on its next turn
         self.uncapped = False       # the last reply hit the reply-length limit, so this one has none
         self.found: list[str] = []                    # find results, shown on the next turn
+        self.found_at: tuple[str, int] | None = None   # a find's first hit (page, place): the next window goes there
         self.visits: dict[str, list[int]] = {}        # each page's address (no #part): the steps that read it
+        self.last_read: tuple[str, list[str]] | None = None   # the page last read (address, lines), to see what a scroll drops
+        self.scrolled = self.changed = False          # since that read: a scroll; anything else that changes the page
+        self.scrolled_past: list[str] = []            # lines a scroll dropped from this page, shown until the page changes
         self.plugins = plugins.load()
         self.url = ""
         self.actions_run = 0
@@ -243,7 +276,8 @@ class Runner:
             return None
         jpeg, err = None, None
         try:
-            jpeg = await shot if shot else await self.tab.screenshot(full_page=full_page)
+            jpeg = await shot if shot else await self.tab.screenshot(full_page=full_page,
+                                                                    timeout=FULL_SHOT_S if full_page else 5)
         except Exception as e:  # a frame that fails to capture is noted, never fatal
             err = str(e)[:200]
         row = self.rec.frame(jpeg, tab=self.tab.target_id, url=obs.url, title=obs.title, trigger=trigger, step=step,
@@ -253,7 +287,7 @@ class Runner:
         page = {"step": step, "title": obs.title, "url": obs.url, "image": str(self.rec.dir / image) if image else None,
                 "text": str(self.rec.dir / row["text_file"])}
         if self.pages and self.pages[-1]["url"] == obs.url:   # still on that page: its latest picture and text
-            self.pages[-1] = {**page, "step": self.pages[-1]["step"]}
+            self.pages[-1] = {**page, "step": self.pages[-1]["step"], "image": page["image"] or self.pages[-1]["image"]}
         else:
             self.pages.append(page)
         return row
@@ -335,7 +369,13 @@ class Runner:
                 i = await self.tab.resolve(target, anywhere=True)     # a picture is hovered, though not numbered
                 p = await self.tab.point(i)
                 info.update(x=round(p["x"]), y=round(p["y"]), label=p["label"])
+                # What the hover showed, kept in the history: a plan that clicks on at once never reads it otherwise.
+                # Lines are compared without element numbers, which shift when the hover adds elements.
+                before = set(plain_lines((await self.tab.observe()).text))
                 await self.tab.hover(p["x"], p["y"])
+                await self.wait_after_action()
+                shown = [t for t in plain_lines((await self.tab.observe()).text) if t and t not in before]
+                info["shows"] = " ".join(shown)[:160] or None
             elif v == "scroll" and a.get("at") is not None:      # inside a box that scrolls on its own
                 i = await self.tab.resolve(a["at"], anywhere=True)
                 p = await self.tab.point(i)
@@ -368,6 +408,12 @@ class Runner:
                 rows = target if isinstance(target, list) else [target]
                 if not self.out:
                     raise ActionError("this task has no output file")
+                if isinstance(target, dict) and set(target) == {"cols", "rows"}:    # the field names once
+                    cols, given = target["cols"], target["rows"]
+                    if not isinstance(cols, list) or not cols or not all(isinstance(c, str) for c in cols) or \
+                            not isinstance(given, list) or not all(isinstance(r, list) and len(r) == len(cols) for r in given):
+                        raise ActionError("save with cols takes rows that each have one value per column")
+                    rows = [dict(zip(cols, r, strict=True)) for r in given]
                 if not rows or not all(isinstance(r, dict) for r in rows):
                     raise ActionError("save takes an object or a list of objects")
                 new = []
@@ -387,27 +433,35 @@ class Runner:
                 self.key_pages.append({**page, "why": str(target)[:200]})
             elif v == "find":
                 page = await self.tab.observe()
-                self.found.append(f"On {page_name(page)}: " + find_in(page.text, str(target)))
-                key = str(target).strip()
-                i = page.text.lower().find(key.lower()) if key else -1   # the first hit stays in the history
-                info.update(page=short_url(page.url), kept=" ".join(page.text[max(0, i - 40):i + len(key) + 80].split())
+                shown, hits, used = find_in(page.text, str(target))
+                self.found.append(f"On {page_name(page)}: " + shown)
+                if hits and (not self.found_at or self.found_at[0] != page.url):   # the latest page's first hit
+                    self.found_at = (page.url, hits[0])
+                i = hits[0] if hits else -1             # the first hit stays in the history
+                info.update(page=short_url(page.url), kept=" ".join(page.text[max(0, i - 40):i + len(used) + 80].split())
                             if i >= 0 else None)
                 info["label"] = self.found[-1].split(":")[1].strip()
         except (ActionError, CDPError) as e:
             info["error"] = str(e)[:200]
         self.actions_run += 1
+        if not info.get("error"):            # what changed the page since its last read: a scroll alone, or more
+            self.scrolled = self.scrolled or v == "scroll"
+            self.changed = self.changed or v in ("click", "type", "select", "key", "back", "goto", "upload", "hover")
         if self.rec:
             self.rec.event("action", step=step, **info)
         self.mark("action", step=step, action=A.describe(a, info))
-        if v in ("click", "key", "select", "back", "scroll", "upload", "hover") or (v == "type" and a.get("enter")):
-            if self.s["wait"] == "fixed":
-                await self.sleep(self.s.get("fixed_wait_ms", 1000) / 1000)
-            else:
-                await self.tab.settle(quiet_ms=self.s.get("quiet_ms", 150))
+        if v in ("click", "key", "select", "back", "scroll", "upload") or (v == "type" and a.get("enter")):
+            await self.wait_after_action()      # a hover has waited already, before reading what it showed
         self.tab.accept_next = False
         if self.rec:                          # what the action led to, kept off the critical path
             self.pending.append(asyncio.ensure_future(self.frame_after(step)))
         return info
+
+    async def wait_after_action(self):
+        if self.s["wait"] == "fixed":
+            await self.sleep(self.s.get("fixed_wait_ms", 1000) / 1000)
+        else:
+            await self.tab.settle(quiet_ms=self.s.get("quiet_ms", 150))
 
     async def guard(self, label: str, doing: str, step: int, info: dict, risky: bool = False):
         """Let a risky step through only as the caller allows: a plugin's refusal always stands; a read-only run
@@ -470,7 +524,7 @@ class Runner:
     async def frame_after(self, step: int):
         ts = time.time_ns()
         try:
-            jpeg = await self.tab.screenshot()
+            jpeg = await self.tab.screenshot(timeout=RECORD_SHOT_S)
             where = await self.tab.evaluate("({url: location.href, title: document.title})") or {}
         except Exception as e:  # a missed frame is noted, never fatal
             self.rec.frame(None, tab=self.tab.target_id, url="", title="", trigger="action", step=step, ts_ns=ts,
@@ -494,14 +548,22 @@ class Runner:
         if (self.read_all or self.out) and s.get("text_budget"):   # saving items needs all of them in view
             s = {**s, "text_budget": max(s["text_budget"], READ_ALL)}
         self.read_all = False
-        frame_shot = asyncio.ensure_future(self.tab.screenshot(scale=1.0))
-        visits = self.visits.setdefault(obs.url.split("#")[0], [])
-        parts: list = [prompt(self.task, self.history, obs, s, self.notes, self.found, self.closing(n), visits)]
-        visits.append(n)
-        self.found = []
+        scale = s.get("image_scale") or 1.0
+        model_shot = image_needed and scale == 1.0          # the frame kept for the record is the model's picture
+        frame_shot = asyncio.ensure_future(self.tab.screenshot(scale=1.0, timeout=5 if model_shot else RECORD_SHOT_S)) \
+            if self.rec or model_shot else None
+        key = obs.url.split("#")[0]
+        visits = self.visits.setdefault(key, [])
+        arrived = not self.last_read or self.last_read[0] != key     # more steps on the same page are no new visit
+        at = self.found_at[1] if self.found_at and self.found_at[0] == obs.url else None
+        self.keep_scrolled_past(obs)
+        parts: list = [prompt(self.task, self.history, obs, s, self.notes, self.found, self.closing(n),
+                              visits if arrived else [], at, self.scrolled_past)]
+        if arrived:
+            visits.append(n)
+        self.found, self.found_at = [], None
         if image_needed:
-            scale = s.get("image_scale") or 1.0
-            parts.append(await frame_shot if scale == 1.0 else await self.tab.screenshot(scale=scale))
+            parts.append(await frame_shot if model_shot else await self.tab.screenshot(scale=scale))
         saving = asyncio.ensure_future(self.save_frame(obs, n, "observe", frame_shot, parts[0]))
         reply = Reply()
         parser = A.StreamParser()
@@ -565,6 +627,24 @@ class Runner:
         if self.failed:
             self.history[-1] += f" (gave up: {self.failed})"
         self.log(f"step {n}: {'; '.join(done_part) or 'done'} [first token {reply.first_token_s or 0:.1f}s]")
+
+    def keep_scrolled_past(self, obs: Observation):
+        """A feed (X, say) keeps only the posts near the viewport in the page, so what a scroll drops is gone from the
+        next read: keep it in view, earliest first, until the page changes, so the run never scrolls back for it."""
+        key, now = obs.url.split("#")[0], plain_lines(obs.text)
+        if not self.last_read or self.last_read[0] != key:
+            self.scrolled_past = []
+        elif self.scrolled and not self.changed:      # a click (a tab in a one-page app, say) changes it otherwise
+            here = set(now)
+            kept = [t for t in self.scrolled_past if t not in here]           # what came back into the page is in it
+            dropped = [t for t in dict.fromkeys(self.last_read[1]) if t and t not in here and t not in kept]
+            self.scrolled_past, size = [], 0
+            for t in kept + dropped:
+                if size + len(t) > SCROLLED_PAST:
+                    break
+                self.scrolled_past.append(t)
+                size += len(t) + 1
+        self.last_read, self.scrolled, self.changed = (key, now), False, False
 
     async def finish_decision(self, n: int, stream, reply: Reply, image_sent: bool, prompt_chars: int):
         try:
@@ -703,8 +783,10 @@ class Runner:
         wall = time.perf_counter() - self.t0
         folder = self.rec.dir if self.rec else None
         image = final.get("image") or final.get("image_same_as")
+        image = str(folder / image) if folder and image else \
+            (self.pages[-1]["image"] if final and self.pages and self.pages[-1]["url"] == obs.url else None)   # too slow to draw: the last picture of that page
         return Result(handoff=getattr(self, "handoff", None), pages=self.pages, downloads=downloads, saved=self.saved,
-                      out=str(self.out) if self.out else None, key_pages=self.key_pages, image=str(folder / image) if folder and image else None,
+                      out=str(self.out) if self.out else None, key_pages=self.key_pages, image=image,
                       page_text=str(folder / final["text_file"]) if folder and final.get("text_file") else None,
                       task=self.task.id, mode=self.s["name"], model=self.decider.model, done=self.done,
                       answer=self.answer, final_url=obs.url if obs else "", final_text=obs.text if obs else "",

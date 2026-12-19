@@ -1,23 +1,87 @@
 # Benchmarks
 
-Every number here comes from committed eval rows. The current figures are label `v0.3` (18 December 2026, after approvals, secrets, iframes, uploads, downloads, saved items and faster reading were added); the earlier `v0.2` tables (16 December) are kept below them. To run and render the short-task tables again:
+Every number here comes from committed eval rows. The current figures are label `v0.4` (18 December 2026, evening, after the speed work measured against Hermes's browser tools on everyday tasks); the `v0.3` tables from that morning and the `v0.2` tables (16 December) are kept below them. To run and render the short-task tables again:
 
 ```bash
-parachute eval --only wiki-game,form,books,wiki-search --modes basic,standard,fast,unlimited --repeat 3 --label v0.3
-parachute report evals/results/2026-12-18.jsonl --label v0.3 --only wiki-game,form,books,wiki-search --baseline evals/baseline-hermes.json
+parachute eval --only wiki-game,form,books,wiki-search --modes basic,standard,fast,unlimited --repeat 3 --label v0.4
+parachute report evals/results/2026-12-18.jsonl --label v0.4 --only wiki-game,form,books,wiki-search --baseline evals/baseline-hermes.json
 ```
 
 ## Setup
 
-- Dates: 2026-12-18 (`v0.3`) and 2026-12-16 (`v0.2`), on the same setup. Model: `gpt-6.1-terra` through the Codex endpoint on a ChatGPT sign-in. Standard processing, except that unlimited mode uses priority processing.
+- Dates: 2026-12-18 (`v0.4` in the evening, `v0.3` in the morning) and 2026-12-16 (`v0.2`), on the same setup. Model: `gpt-6.1-terra` through the Codex endpoint on a ChatGPT sign-in. Standard processing, except that unlimited mode uses priority processing.
 - Chrome at 1280×800 on a Mac Studio, one background tab per run. Wall time runs from opening the tab to the result.
 - Success is checked from the end state (the answer, the final URL or the page), never from what the model says about itself.
 - The Hermes baseline is Hermes Agent's own browser tools on the same model at low reasoning, one run per task, including its 1 to 5 s start-up. Its form run's end state could not be checked from what it returned.
 - Cost is API-equivalent: the run's tokens priced at [`prices.json`](src/parachute/prices.json) (Terra: $1.00 input, $0.05 cached input, $5.00 output per million tokens; priority costs twice that). "Cost per hour of running" is the total cost of a mode's runs divided by their total wall time.
 
+## Everyday tasks against Hermes's browser tools
+
+Thirteen tasks of the kind an assistant is asked to do every day, timed against Hermes Agent's own browser tools on the same model (Hermes at low reasoning), with the same wording and the same required output, three runs a side, all on 18 December 2026. Seven read the author's own signed-in accounts, read-only; the rest use public pages. Times run from the command to its exit on both sides, start-up included, and both sides are scored by the same check on the end state; a task that writes a file passes only with every row in the file. `evals/compare.py` runs the comparison and renders the table. Its task file is private because it reads those accounts, and the signed-in tasks' public rows keep only time, pass, steps and cost: [`results/compare/2026-12-18.jsonl`](evals/results/compare/2026-12-18.jsonl) (Parachute's first runs are label `before`, its last `v0.4`).
+
+| task | what | Parachute fast, `before` | Parachute fast, `v0.4` | pass | Hermes browser tools | pass | $ a run, Parachute / Hermes |
+|---|---|--:|--:|--:|--:|--:|--:|
+| amz-orders | Amazon: the 5 latest orders' dates, totals and status | 16.9 | 6.3 (5.5–7.8) | 3/3 | 12.2 (11.8–12.4) | 3/3 | 0.0038 / 0.0117 |
+| amz-20-file | Amazon: 20 latest orders to a JSON-lines file | 30.4 | 26.3 (26.0–27.8) | 3/3 | 54.7 (51.7–56.9) | 2/3 | 0.0127 / 0.0401 |
+| amz-status | Amazon: the latest order not yet delivered | 5.4 | 4.3 (4.0–6.7) | 3/3 | 11.7 (11.7–11.8) | 3/3 | 0.0034 / 0.0114 |
+| amz-cart | Amazon: the cart's items and subtotal | 8.6 | 5.8 (5.7–5.9) | 3/3 | 11.9 (11.4–14.1) | 3/3 | 0.0064 / 0.0096 |
+| amz-checkout | Amazon: cart to the Place Your Order page, gated, not placed | 5.9 | 4.5 (4.4–4.5) | 3/3 | 98.0 (not run live) | – | 0.0059 / 0.2300 |
+| wfm-search | Whole Foods: first 3 results for a search | 9.3 | 9.5 (9.2–9.6) | 3/3 | 29.3 (21.7–33.9) | 3/3 | 0.0071 / 0.0138 |
+| x-feed | X: summarise about 15 posts of the home feed | 22.2 | 20.8 (16.4–27.0) | 3/3 | 25.4 (23.9–25.7) | 3/3 | 0.0260 / 0.0158 |
+| gh-facts | GitHub: a repository's stars, latest commit, open issues | 9.4 | 10.1 (9.7–10.2) | 3/3 | 20.4 (17.8–21.7) | 3/3 | 0.0121 / 0.0174 |
+| multi-page-file | 50 quotes over 5 pages to a JSON-lines file | 53.9 | 48.9 (48.1–49.0) | 3/3 | 73.0 (68.3–108.0) | 3/3 | 0.0192 / 0.0376 |
+| long-article | a fact far down a long Wikipedia article | 9.6 | 4.2 (4.1–4.9) | 3/3 | 13.4 (12.1–17.9) | 3/3 | 0.0022 / 0.0087 |
+| form-no-submit | fill a form and stop before submitting | 3.8 | 3.9 (3.8–4.2) | 3/3 | 14.0 (12.8–15.3) | 3/3 | 0.0015 / 0.0048 |
+| search-open | search the Python docs, open the result | 10.0 | 8.6 (8.0–8.7) | 3/3 | 19.9 (19.6–21.9) | 3/3 | 0.0073 / 0.0100 |
+| slow-page | wait for slow content and read it | 7.4 | 9.3 (7.9–9.5) | 3/3 | 18.9 (17.9–19.4) | 3/3 | 0.0016 / 0.0096 |
+| signin-handoff | a sign-in run hands the password to the caller | 0.6 | 0.6 (0.6–0.6) | 3/3 | – (capability only) | – | 0.0000 / – |
+
+Across the twelve tasks run live on both sides, Parachute fast took 157.9 s (186.9 s `before`) against Hermes's 304.9 s, 1.9× faster, at 54% of the cost per run, and passed 36 of 36 runs against 35 of 36 (one Hermes run wrote 10 of the 20 orders). Its median is at or under Hermes's on all thirteen timed tasks; `before`, it lost the order list by 4.6 s.
+
+- amz-checkout: Hermes's side was not run live, since its tools have no guard against a slip that spends; its last real run of the same checkout (1 December: 98 s, 123 tool calls, $0.23) stands in. Parachute ran with `--gate`, approving only "Proceed to checkout" and "Continue to checkout", and stopped on the Place Your Order page every time. No order was placed.
+- signin-handoff checks a capability only: with `--gate` on a public test login, the run hands the password field to the caller and types nothing. Its rows are not published: the hand-off comes from a plugin of the maintainer's own; without it, a run's typing into the password field is refused (cap-secret-refuse, label `v0.4-no-plugins`).
+- Hermes's runs and Parachute's `before` runs were made in the same hour; the `v0.4` runs two to three hours later, when the endpoint was slower (see Short tasks). slow-page is 1.9 s slower than `before` (two of three runs took a second step) and gh-facts 0.7 s, both outside their `before` range and both still about half Hermes's time.
+- gh-facts first checked for the latest commit message, which changes with every commit; the `v0.4` runs check that the answer gives stars and issues. Every run of both sides passed either way.
+- What changed is in [`CHANGELOG.md`](CHANGELOG.md) under Unreleased. The order list lost to a turn spent asking for the rest of a 9,925-character page, a detour into one order's details for a total the site does not show, and a 190-token table as the answer; it now takes one step.
+
 ## Short tasks
 
 Four tasks from [`evals/tasks.json`](evals/tasks.json): a fixed Wikipedia route (Pizza to Mona Lisa by links, the `wiki-game` rows), a form fill and submit on httpbin, a shop lookup on books.toscrape.com, and a Wikipedia search. Three runs per task per mode.
+
+### v0.4 (18 December, evening; rows in [`results/2026-12-18.jsonl`](evals/results/2026-12-18.jsonl))
+
+| mode | runs | success | sum of median s | faster than Hermes | faster than basic | mean $ / run | $ / hour running |
+|---|---|---|---|---|---|---|---|
+| Hermes browser tools (baseline) | 4 | 3/3 (+1 unchecked) | 100.1 | 1.0× | 0.6× | 0.0112 | 1.60 |
+| basic | 12 | 12/12 | 60.3 | 1.7× | 1.0× | 0.0116 | 2.77 |
+| standard | 12 | 12/12 | 24.3 | 4.1× | 2.5× | 0.0042 | 2.48 |
+| fast | 12 | 12/12 | 22.0 | 4.6× | 2.7× | 0.0036 | 2.37 |
+| unlimited | 12 | 12/12 | 17.4 | 5.8× | 3.5× | 0.0446 | 25.09 |
+
+| task | mode | runs | success | median s | min–max s | median steps | mean $ |
+|---|---|---|---|---|---|---|---|
+| books | Hermes baseline | 1 | 1/1 | 23.4 | – | 5 turns | 0.0096 |
+| books | basic | 3 | 3/3 | 5.1 | 4.6–5.8 | 2 | 0.0031 |
+| books | standard | 3 | 3/3 | 2.9 | 2.4–3.6 | 1 | 0.0027 |
+| books | fast | 3 | 3/3 | 2.2 | 2.1–3.8 | 1 | 0.0029 |
+| books | unlimited | 3 | 3/3 | 2.0 | 1.9–2.3 | 1 | 0.0042 |
+| form | Hermes baseline | 1 | unchecked | 22.4 | – | 6 turns | 0.0119 |
+| form | basic | 3 | 3/3 | 27.5 | 26.0–28.6 | 11 | 0.0223 |
+| form | standard | 3 | 3/3 | 5.5 | 5.1–6.2 | 2 | 0.0022 |
+| form | fast | 3 | 3/3 | 4.4 | 3.4–5.0 | 1 | 0.0014 |
+| form | unlimited | 3 | 3/3 | 3.9 | 2.7–4.1 | 2 | 0.0047 |
+| wiki-game | Hermes baseline | 1 | 1/1 | 33.7 | – | 11 turns | 0.0165 |
+| wiki-game | basic | 3 | 3/3 | 19.8 | 15.6–24.1 | 6 | 0.0155 |
+| wiki-game | standard | 3 | 3/3 | 10.0 | 9.0–11.2 | 4 | 0.0097 |
+| wiki-game | fast | 3 | 3/3 | 8.2 | 7.3–8.9 | 3 | 0.0074 |
+| wiki-game | unlimited | 3 | 3/3 | 5.9 | 4.8–32.2 | 2 | 0.1241 |
+| wiki-search | Hermes baseline | 1 | 1/1 | 20.6 | – | 7 turns | 0.0066 |
+| wiki-search | basic | 3 | 3/3 | 7.9 | 7.6–8.6 | 3 | 0.0056 |
+| wiki-search | standard | 3 | 3/3 | 5.9 | 4.6–6.1 | 2 | 0.0021 |
+| wiki-search | fast | 3 | 3/3 | 7.1 | 5.7–7.4 | 3 | 0.0027 |
+| wiki-search | unlimited | 3 | 3/3 | 5.7 | 5.6–5.9 | 2 | 0.0454 |
+
+Fast took 22.0 s in sum against `v0.3`'s 18.3 s that morning, and every mode ran slower than in the morning, basic included, which these changes barely touch: the endpoint's median time to first token was 1.32 s per fast call against 1.17 s. Each fast task's median is inside `v0.3`'s range of runs except form (4.4 s against 3.7–4.2 s). Run in turns with the `v0.3` code in the same half hour, five runs each, the final code took 19.2 s in sum against `v0.3`'s 22.9 s, at the same cost per run (rows labelled `abf-*` in [`results/ab/2026-12-18.jsonl`](evals/results/ab/2026-12-18.jsonl); two earlier rounds there, `ab-*` and `ab2-*`, compared earlier commits of this work the same way). In those turns every fast task's median was inside or under `v0.3`'s range of runs (books 2.1 s, form 3.6, wiki-game 7.3, wiki-search 6.1). The Wikipedia route more often takes three steps now (a `find`, then the click), 7.3 s against 6.8 s in those turns; the shop lookup and the search are faster.
 
 ### v0.3 (18 December; rows in [`results/2026-12-18.jsonl`](evals/results/2026-12-18.jsonl))
 
@@ -95,43 +159,43 @@ The first matrix that morning, before the hill climb (unlabelled rows in the sam
 
 Fifteen read-only tasks across several sites: multi-step forms on GOV.UK (a visa checker, a holiday calculator), counting through every page of a paginated list, finding a book by rating and price across a category, facts from three to seven Wikipedia articles in turn, questions answered from the Python docs and MDN, and investigating a GitHub repository. Eight were used for tuning (two runs each) and seven were held aside and never looked at while tuning (one run each). Parachute ran in fast mode. [evals/HILLCLIMB.md](evals/HILLCLIMB.md) has the tasks, every round and the noise; [evals/LONG-TASKS.md](evals/LONG-TASKS.md) has the first run against Hermes.
 
-| | Hermes browser tools | Parachute fast, before the hill climb | Parachute fast, round 6 (16 Dec) | Parachute fast, `v0.3` (18 Dec) |
-|---|---|---|---|---|
-| Tuned, 8 tasks | 8/8, 215.5 s, $0.0160 a run | 12/16, 201.7 s, $0.0173 | 16/16, 101.4 s, $0.0092 | 16/16, 83.5 s, $0.0081 |
-| Held aside, 7 tasks | 7/7, 184.0 s, $0.0157 | 6/7, 146.2 s, $0.0143 | 7/7, 77.4 s, $0.0083 | 7/7, 93.2 s, $0.0098 |
+| | Hermes browser tools | Parachute fast, before the hill climb | Parachute fast, round 6 (16 Dec) | Parachute fast, `v0.3` (18 Dec) | Parachute fast, `v0.4` (18 Dec, evening) |
+|---|---|---|---|---|---|
+| Tuned, 8 tasks | 8/8, 215.5 s, $0.0160 a run | 12/16, 201.7 s, $0.0173 | 16/16, 101.4 s, $0.0092 | 16/16, 83.5 s, $0.0081 | 16/16, 78.4 s, $0.0081 |
+| Held aside, 7 tasks | 7/7, 184.0 s, $0.0157 | 6/7, 146.2 s, $0.0143 | 7/7, 77.4 s, $0.0083 | 7/7, 93.2 s, $0.0098 | 7/7, 69.5 s, $0.0076 |
 
-Times are sums of medians. The `v0.3` rows are in [`results/hillclimb/2026-12-18.jsonl`](evals/results/hillclimb/2026-12-18.jsonl), run as the earlier rounds were (eight tuned tasks twice, the seven held aside once, at most 40 steps):
+Times are sums of medians. The `v0.3` and `v0.4` rows are in [`results/hillclimb/2026-12-18.jsonl`](evals/results/hillclimb/2026-12-18.jsonl), run as the earlier rounds were (eight tuned tasks twice, the seven held aside once, at most 40 steps):
 
 ```bash
-parachute eval --tasks evals/long-tasks.json --only uk-visa,quotes-pages,books-dead-end,python-docs,github-repo,presidents,books-mystery-count,mdn-teapot --modes fast --repeat 2 --max-steps 40 --label v0.3 --out evals/results/hillclimb
-parachute eval --tasks evals/long-tasks-held.json --modes fast --repeat 1 --max-steps 40 --label v0.3 --out evals/results/hillclimb
+parachute eval --tasks evals/long-tasks.json --only uk-visa,quotes-pages,books-dead-end,python-docs,github-repo,presidents,books-mystery-count,mdn-teapot --modes fast --repeat 2 --max-steps 40 --label v0.4 --out evals/results/hillclimb
+parachute eval --tasks evals/long-tasks-held.json --modes fast --repeat 1 --max-steps 40 --label v0.4 --out evals/results/hillclimb
 ```
 
-In all, `v0.3` took 176.7 s against Hermes's 399.5 s (2.3× faster) at 56% of its cost per run. The held-aside total is higher than in round 6 mostly because of quotes-twain-site: 25.9 s this time, reading all ten pages, where round 6's 11.7 s was its fastest run of six (the others took 24.3 to 73.4 s). Two Amazon tasks are in the set but were not run: Amazon showed a bot check, and Parachute does not work around those.
+In all, `v0.4` took 147.9 s against Hermes's 399.5 s (2.7× faster) at half its cost per run; `v0.3` took 176.7 s (2.3×) at 56%. `v0.3`'s held-aside total was higher than round 6's mostly because of quotes-twain-site (25.9 s, reading all ten pages, against round 6's fastest-of-six 11.7 s); `v0.4` took 11.7 s on it. Two Amazon tasks are in the set but were not run: Amazon showed a bot check, and Parachute does not work around those.
 
 Still weak: the read-only guard and the gate know a risky step by its label only, and clicking by link text can open the wrong link when two links share words. One presidents run took 66 s for that reason.
 
 ## Capabilities
 
-Thirteen tasks in [`evals/capabilities.json`](evals/capabilities.json), each checking one thing a browser agent needs, on public test pages (the-internet.herokuapp.com, books.toscrape.com). Fast mode, one run each, label `v0.3`, rows in [`results/2026-12-18.jsonl`](evals/results/2026-12-18.jsonl). Each passes on its end state: the page, the URL, the status, the hand-off, the downloaded file or the saved items.
+Thirteen tasks in [`evals/capabilities.json`](evals/capabilities.json), each checking one thing a browser agent needs, on public test pages (the-internet.herokuapp.com, books.toscrape.com). Fast mode, one run each, label `v0.4`, rows in [`results/2026-12-18.jsonl`](evals/results/2026-12-18.jsonl). Each passes on its end state: the page, the URL, the status, the hand-off, the downloaded file or the saved items.
 
 | task | what it checks | result | s | steps | $ |
 |---|---|---|--:|--:|--:|
-| cap-approve-confirm | an approved risky click goes through and its confirm dialog is accepted | pass | 4.2 | 2 | 0.0019 |
-| cap-gate | with `--gate`, an unapproved Delete stops the run with `handoff.confirm` | pass | 3.0 | 1 | 0.0013 |
-| cap-secret-refuse | typing into a password field is refused | pass | 3.5 | 2 | 0.0019 |
-| cap-iframe | text inside an editor's iframe is read from the page | pass | 2.1 | 1 | 0.0010 |
-| cap-nested-frames | the words in four nested frames are read inline | pass | 2.6 | 1 | 0.0013 |
-| cap-upload | an allowed file is uploaded through a file input | pass | 4.3 | 2 | 0.0025 |
-| cap-download | a download is listed in the result with the file found | pass | 2.1 | 1 | 0.0011 |
-| cap-windows | a link that opens a new window is followed in the same tab | pass | 3.5 | 2 | 0.0025 |
-| cap-wait-text | a wait for text ends when slow content appears | pass | 6.7 | 1 | 0.0009 |
-| cap-infinite-scroll | scrolling loads more of an endless page | pass | 3.8 | 1 | 0.0015 |
-| cap-hover | hovering the second of three pictures reveals its link | fail | 40.8 | 21 | 0.0343 |
-| cap-key-combo | a key combination reaches the page's key listener | pass | 3.8 | 2 | 0.0018 |
-| cap-out-jsonl | every book of a two-page category is saved to a file | pass | 26.3 | 7 | 0.0176 |
+| cap-approve-confirm | an approved risky click goes through and its confirm dialog is accepted | pass | 4.2 | 2 | 0.0020 |
+| cap-gate | with `--gate`, an unapproved Delete stops the run with `handoff.confirm` | pass | 2.4 | 1 | 0.0014 |
+| cap-secret-refuse | typing into a password field is refused | pass | 0.5 | 0 | 0.0000 |
+| cap-iframe | text inside an editor's iframe is read from the page | pass | 1.9 | 1 | 0.0011 |
+| cap-nested-frames | the words in four nested frames are read inline | pass | 2.7 | 1 | 0.0014 |
+| cap-upload | an allowed file is uploaded through a file input | pass | 5.8 | 2 | 0.0026 |
+| cap-download | a download is listed in the result with the file found | pass | 3.1 | 1 | 0.0012 |
+| cap-windows | a link that opens a new window is followed in the same tab | pass | 3.7 | 2 | 0.0027 |
+| cap-wait-text | a wait for text ends when slow content appears | pass | 6.8 | 1 | 0.0010 |
+| cap-infinite-scroll | scrolling loads more of an endless page | pass | 3.7 | 1 | 0.0018 |
+| cap-hover | hovering the second of three pictures reveals its link | pass | 3.5 | 2 | 0.0023 |
+| cap-key-combo | a key combination reaches the page's key listener | pass | 3.8 | 2 | 0.0020 |
+| cap-out-jsonl | every book of a two-page category is saved to a file | pass | 17.4 | 4 | 0.0121 |
 
-12 of 13 passed. cap-hover fails because the three pictures share one alt text and nothing else names them, so the model cannot say which to hover; in two earlier runs it passed only by typing the profile's address.
+All 13 passed. cap-hover, the one `v0.3` failure (40.8 s, 21 steps), passes because a picture with alt text that no link holds is now numbered, so the second of three identical pictures can be named, and the hover's line in the history says what it revealed. cap-secret-refuse took no step here: the run handed the login page to its caller's sign-in hand-off before the model acted, and the page shows no typed password. On a build without that hand-off (label `v0.4-no-plugins`, three runs, same file) the model tried to type into the password field each time and was refused, 3.2 to 3.7 s in two steps. cap-out-jsonl is faster (17.4 s against 26.3 s) because its rows name their fields once.
 
 ## Skydive
 
@@ -141,8 +205,8 @@ On cost, OpenAI's [rate card](https://help.openai.com/en/articles/12642688-chatg
 
 | | API-equivalent cost per hour of running |
 |---|---|
-| Parachute fast, short tasks (`v0.3`) | $1.68 |
-| Parachute unlimited, short tasks (`v0.3`) | $22.51 |
+| Parachute fast, short tasks (`v0.4`) | $2.37 |
+| Parachute unlimited, short tasks (`v0.4`) | $25.09 |
 | Skydive Default | about $120 |
 | Skydive Fastest | about $1,200 |
 
