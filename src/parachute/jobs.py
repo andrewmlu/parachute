@@ -10,7 +10,6 @@ but has no result died without finishing.
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import json
 import os
 import subprocess
@@ -22,6 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .agent import Result, Task, cost_usd, run
+from .locks import LOCK_EX, LOCK_NB, LOCK_SH, flock
 from .models import Usage
 
 TASK_FIELDS = ("goal", "start", "hints", "id", "no_goto", "read_only", "approve", "gate", "files", "out")
@@ -64,18 +64,38 @@ def record(task: dict, options: dict, resumed_from: str | None = None) -> tuple[
     write_json(d / "job.json", {"id": run_id, "task": task, "options": options, "resumed_from": resumed_from,
                                 "started": time.time()})
     lock = os.open(d / "lock", os.O_CREAT | os.O_RDWR)
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    flock(lock, LOCK_EX)
     return run_id, d, lock
 
 
 def start(task: dict, options: dict, resumed_from: str | None = None) -> dict:
     """Start a run in its own process and return its handle at once."""
-    # The lock is taken here and handed to the child, so a wait that starts at once already finds it held.
+    # Keep the lock held while the child starts: POSIX inherits this descriptor; Windows opens it after the handshake.
     run_id, d, lock = record(task, options, resumed_from)
+    lock_arg = str(lock)
+    is_windows = os.name == "nt"
     with open(d / "output.log", "w") as log:
-        p = subprocess.Popen([sys.executable, "-m", "parachute.jobs", str(d), str(lock)], stdin=subprocess.DEVNULL,
-                             stdout=log, stderr=log, pass_fds=(lock,), start_new_session=True)
-    os.close(lock)
+        popen_kwargs = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log}
+        if is_windows:
+            lock_arg = "windows"
+            popen_kwargs["close_fds"] = True
+        else:
+            popen_kwargs["pass_fds"] = (lock,)
+            popen_kwargs["start_new_session"] = True
+        p = subprocess.Popen([sys.executable, "-m", "parachute.jobs", str(d), lock_arg], **popen_kwargs)
+    if is_windows:
+        opened = d / ".lock-opened"
+        ready = d / ".lock-ready"
+        deadline = time.monotonic() + 5
+        while not opened.exists() and p.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        os.close(lock)
+        while not ready.exists() and p.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        opened.unlink(missing_ok=True)
+        ready.unlink(missing_ok=True)
+    else:
+        os.close(lock)
     return {"id": run_id, "dir": str(d), "pid": p.pid, "status": "running"}
 
 
@@ -89,7 +109,7 @@ def folder(run_id: str) -> Path:
 def lock_free(d: Path) -> bool:
     fd = os.open(d / "lock", os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)   # shared: a waiter never looks like a live run
+        flock(fd, LOCK_SH | LOCK_NB)   # shared: a waiter never looks like a live run
         return True
     except BlockingIOError:
         return False
@@ -119,7 +139,7 @@ def wait(run_id: str, timeout: float | None = None) -> dict:
     if not (d / "result.json").exists():
         def hold():
             fd = os.open(d / "lock", os.O_RDWR)
-            fcntl.flock(fd, fcntl.LOCK_SH)    # a waiter that timed out may get this later; shared, it blocks no one
+            flock(fd, LOCK_SH)    # a waiter that timed out may get this later; shared, it blocks no one
             os.close(fd)
         t = threading.Thread(target=hold, daemon=True)
         t.start()
@@ -214,9 +234,16 @@ def listing(limit: int = 20) -> list[dict]:
             for p in dirs]
 
 
-def main(d: str, lock_fd: str) -> int:
+def main(d: str, lock_arg: str) -> int:
     """The run's own process: run the job, keep progress.json current, write result.json, then let the lock go."""
     folder_ = Path(d)
+    if os.name == "nt":
+        lock_fd = os.open(folder_ / "lock", os.O_RDWR)
+        (folder_ / ".lock-opened").touch()
+        flock(lock_fd, LOCK_EX)
+        (folder_ / ".lock-ready").touch()
+    else:
+        lock_fd = int(lock_arg)
     job = json.loads((folder_ / "job.json").read_text())
     opts = dict(job["options"])
     timeline = opts.pop("timeline", False)
@@ -227,7 +254,7 @@ def main(d: str, lock_fd: str) -> int:
     except Exception as e:  # a run that can't even start still leaves a result to read
         out = {"status": "error", "reason": f"{type(e).__name__}: {e}"[:500], "done": False}
     write_json(folder_ / "result.json", {**out, "resumed_from": job.get("resumed_from")})
-    os.close(int(lock_fd))
+    os.close(lock_fd)
     return EXIT.get(out["status"], 4)
 
 

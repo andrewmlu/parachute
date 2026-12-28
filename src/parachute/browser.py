@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .cdp import CDP, CDPError
 
-OBSERVE_JS = files("parachute").joinpath("observe.js").read_text()
+OBSERVE_JS = files("parachute").joinpath("observe.js").read_text(encoding="utf-8")
 # Where Chrome saves downloads unless its settings say otherwise. Parachute never changes it: the setting is the whole
 # browser's, and other agents' tabs share this Chrome.
 DOWNLOADS = Path.home() / "Downloads"

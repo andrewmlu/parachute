@@ -137,7 +137,7 @@ def test_no_code_asks_chrome_for_focus():
     from pathlib import Path
     src = Path(__file__).resolve().parents[1] / "src" / "parachute"
     for path in [*src.rglob("*.py"), *src.rglob("*.js")]:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         assert "activateTarget" not in text and "bringToFront" not in text, path
         assert text.count("Target.createTarget") == text.count('"background": True'), path
 

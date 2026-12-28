@@ -16,6 +16,8 @@ This file lists the changes a user would notice. The format follows [Keep a Chan
 
 ### Fixed
 
+- On Windows, bundled JavaScript is read as UTF-8 and background runs use the platform's file-locking API, so the CLI no longer fails at startup or when starting a background run.
+
 - A picture with alt text that no link holds is numbered in the page read (`[N img "User Avatar"]`), so one of several identical pictures can be hovered; a click by name still prefers a link, and a click on a picture is checked by its alt text.
 - A hover's line in the step history says what the hover showed, so a plan that hovers and clicks the revealed link at once still knows what the caption or menu said.
 

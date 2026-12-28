@@ -1,7 +1,6 @@
 """Background runs and the CLI's task input, without a browser or a model."""
 
 import asyncio
-import fcntl
 import io
 import json
 import os
@@ -9,6 +8,7 @@ import sys
 
 from parachute import cli, jobs
 from parachute.agent import Result
+from parachute.locks import LOCK_EX, flock
 
 
 def fake_result(task, status="done", answer="42"):
@@ -42,7 +42,7 @@ def test_wait_times_out_on_a_run_that_is_still_going(tmp_path, monkeypatch):
     monkeypatch.setenv("PARACHUTE_RUNS", str(tmp_path))
     d = make_run(tmp_path, "r1", {"goal": "x"})
     fd = os.open(d / "lock", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)              # held, as by a live run
+    flock(fd, LOCK_EX)              # held, as by a live run
     try:
         out = jobs.wait("r1", timeout=0.2)
         assert out["status"] == "running" and jobs.EXIT["running"] == 5
@@ -72,7 +72,7 @@ def test_steer_and_stop_reach_a_live_run_once_each_and_status_reads_at_a_glance(
                  {"url": "https://shop.test/p", "title": "Item", "history": ["1. click Item → Item", "2. find price"],
                   "notes": ["price is $4"], "usage": {"input": 10000, "output": 100}})
     fd = os.open(d / "lock", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)              # held, as by a live run
+    flock(fd, LOCK_EX)              # held, as by a live run
     try:
         inbox = jobs.inbox(d)
         assert inbox() == []
